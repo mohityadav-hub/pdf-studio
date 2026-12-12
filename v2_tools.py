@@ -629,3 +629,233 @@ async def edit_text_apply(request: Request, bg: BackgroundTasks):
     doc.save(out_path, garbage=4, deflate=True)
     doc.close()
     return FileResponse(out_path, media_type="application/pdf", filename="edited.pdf")
+
+
+import re as _re
+import shutil as _shutil
+import tempfile as _tempfile
+import time as _time
+import uuid as _uuid
+from pathlib import Path as _Path
+
+STAGE_ROOT = _Path(_tempfile.gettempdir()) / "pdfstudio_staged"
+STAGE_TTL_SEC = 900  # 15 minutes auto-expiry
+MAX_STAGE_DIRS = 25
+
+
+def _cleanup_expired_stages():
+    if not STAGE_ROOT.exists():
+        return
+    now = _time.time()
+    dirs = []
+    for d in STAGE_ROOT.iterdir():
+        if not d.is_dir():
+            continue
+        try:
+            mtime = d.stat().st_mtime
+            if now - mtime > STAGE_TTL_SEC:
+                _shutil.rmtree(d, ignore_errors=True)
+            else:
+                dirs.append((mtime, d))
+        except Exception:
+            pass
+    if len(dirs) > MAX_STAGE_DIRS:
+        dirs.sort(key=lambda x: x[0])
+        for _, old_d in dirs[:-MAX_STAGE_DIRS]:
+            _shutil.rmtree(old_d, ignore_errors=True)
+
+
+def _valid_stage_id(uid: str) -> bool:
+    return bool(uid and _re.fullmatch(r"[0-9a-f]{24,40}", uid))
+
+
+@router.post("/api/stage-upload")
+async def stage_upload_files(request: Request):
+    _cleanup_expired_stages()
+    form = await request.form()
+    uploads = _get_uploads(form)
+    if not uploads:
+        raise HTTPException(400, "Upload karne ke liye koi file nahi mili.")
+
+    uid = _uuid.uuid4().hex
+    stage_dir = STAGE_ROOT / uid
+    stage_dir.mkdir(parents=True, exist_ok=True)
+
+    meta = []
+    total_bytes = 0
+    try:
+        for idx, up in enumerate(uploads):
+            safe_name = (up.filename or f"file_{idx}.bin").replace("/", "_").replace("\\", "_").replace('"', "_")
+            dst = stage_dir / f"{idx:03d}.bin"
+            size = 0
+            with open(dst, "wb") as fh:
+                while True:
+                    chunk = await up.read(262144)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    size += len(chunk)
+            total_bytes += size
+            meta.append({
+                "idx": idx,
+                "path": dst.name,
+                "filename": safe_name,
+                "content_type": getattr(up, "content_type", None) or "application/octet-stream",
+                "size": size,
+            })
+        (stage_dir / "meta.json").write_text(_json.dumps({"files": meta}), encoding="utf-8")
+    except Exception as e:
+        _shutil.rmtree(stage_dir, ignore_errors=True)
+        raise HTTPException(400, f"Stage upload error: {e}")
+
+    return JSONResponse({
+        "upload_id": uid,
+        "count": len(meta),
+        "total_bytes": total_bytes,
+    })
+
+
+@router.post("/api/stage-cleanup/{upload_id}")
+@router.delete("/api/stage-cleanup/{upload_id}")
+async def stage_cleanup(upload_id: str):
+    if _valid_stage_id(upload_id):
+        _shutil.rmtree(STAGE_ROOT / upload_id, ignore_errors=True)
+    return JSONResponse({"ok": True})
+
+
+class StagedUploadMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method") != "POST":
+            await self.app(scope, receive, send)
+            return
+
+        raw_headers = list(scope.get("headers", []))
+        hdr_map = {k.lower(): v for k, v in raw_headers}
+        uid_b = hdr_map.get(b"x-staged-id")
+        map_b = hdr_map.get(b"x-staged-map")
+
+        if not uid_b or not map_b:
+            await self.app(scope, receive, send)
+            return
+
+        uid = uid_b.decode("latin1").strip()
+        if not _valid_stage_id(uid):
+            resp = JSONResponse({"detail": "Invalid upload session. File dobara select karein."}, status_code=410)
+            await resp(scope, receive, send)
+            return
+
+        stage_dir = STAGE_ROOT / uid
+        meta_file = stage_dir / "meta.json"
+        if not meta_file.exists():
+            resp = JSONResponse({"detail": "Uploaded file expire ho gayi hai, dobara upload ho rahi hai."}, status_code=410)
+            await resp(scope, receive, send)
+            return
+
+        try:
+            meta_files = _json.loads(meta_file.read_text(encoding="utf-8")).get("files", [])
+            staged_map = _json.loads(map_b.decode("utf-8"))
+        except Exception:
+            resp = JSONResponse({"detail": "Upload metadata error."}, status_code=400)
+            await resp(scope, receive, send)
+            return
+
+        ct = hdr_map.get(b"content-type", b"").decode("latin1")
+        m = _re.search(r'boundary=(?:"([^"]+)"|([^;\s]+))', ct, _re.I)
+        if not m:
+            await self.app(scope, receive, send)
+            return
+        boundary = (m.group(1) or m.group(2)).encode("latin1")
+
+        # Read the tiny incoming form fields body
+        chunks = []
+        while True:
+            msg = await receive()
+            if msg.get("type") == "http.request":
+                body_part = msg.get("body", b"")
+                if body_part:
+                    chunks.append(body_part)
+                if not msg.get("more_body", False):
+                    break
+            elif msg.get("type") == "http.disconnect":
+                return
+        raw_body = b"".join(chunks)
+
+        closing_marker = b"--" + boundary + b"--"
+        c_idx = raw_body.rfind(closing_marker)
+        prefix = raw_body[:c_idx] if c_idx != -1 else raw_body
+        if prefix and not prefix.endswith(b"\r\n"):
+            prefix += b"\r\n"
+
+        parts = []
+        total_len = len(prefix)
+        for item in staged_map:
+            idx = int(item.get("idx", -1))
+            field = str(item.get("field", "file")).replace('"', "_").replace("\r", "").replace("\n", "")
+            if not (0 <= idx < len(meta_files)):
+                continue
+            mf = meta_files[idx]
+            fpath = stage_dir / mf["path"]
+            if not fpath.exists():
+                resp = JSONResponse({"detail": "Staged file missing."}, status_code=410)
+                await resp(scope, receive, send)
+                return
+            fname = str(mf["filename"]).replace('"', "_").replace("\r", "").replace("\n", "")
+            ftype = str(mf.get("content_type") or "application/octet-stream").replace("\r", "").replace("\n", "")
+            part_hdr = (
+                b"--" + boundary + b"\r\n"
+                + f'Content-Disposition: form-data; name="{field}"; filename="{fname}"\r\n'.encode("utf-8")
+                + f"Content-Type: {ftype}\r\n\r\n".encode("utf-8")
+            )
+            fsize = fpath.stat().st_size
+            parts.append((part_hdr, fpath))
+            total_len += len(part_hdr) + fsize + 2
+
+        closing_bytes = b"--" + boundary + b"--\r\n"
+        total_len += len(closing_bytes)
+
+        # Refresh stage TTL timestamp
+        try:
+            stage_dir.touch()
+        except Exception:
+            pass
+
+        new_headers = [
+            (k, v) for k, v in raw_headers
+            if k.lower() not in (b"content-length", b"x-staged-id", b"x-staged-map")
+        ]
+        new_headers.append((b"content-length", str(total_len).encode("latin1")))
+        new_scope = dict(scope)
+        new_scope["headers"] = new_headers
+
+        async def _body_gen():
+            if prefix:
+                yield prefix
+            for part_hdr, fpath in parts:
+                yield part_hdr
+                with open(fpath, "rb") as fh:
+                    while True:
+                        buf = fh.read(262144)
+                        if not buf:
+                            break
+                        yield buf
+                yield b"\r\n"
+            yield closing_bytes
+
+        gen = _body_gen()
+        done = False
+
+        async def staged_receive():
+            nonlocal done
+            if not done:
+                try:
+                    chunk = await gen.__anext__()
+                    return {"type": "http.request", "body": chunk, "more_body": True}
+                except StopAsyncIteration:
+                    done = True
+                    return {"type": "http.request", "body": b"", "more_body": False}
+            return await receive()
+
+        await self.app(new_scope, staged_receive, send)

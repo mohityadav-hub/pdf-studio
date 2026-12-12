@@ -787,3 +787,6 @@ app.include_router(v2_router)
 
 from v2_tools import HeavyJobGuardMiddleware
 app.add_middleware(HeavyJobGuardMiddleware)
+
+from v2_tools import StagedUploadMiddleware
+app.add_middleware(StagedUploadMiddleware)

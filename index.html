@@ -269,7 +269,7 @@
     #v2UpBox {
       display: none;
       margin: 12px 0;
-      padding: 10px 12px;
+      padding: 11px 13px;
       border-radius: 10px;
       border: 1px solid rgba(148, 163, 184, 0.28);
       background: rgba(148, 163, 184, 0.10);
@@ -286,7 +286,7 @@
     }
     .v2-up-meta {
       font-size: 12px;
-      opacity: 0.85;
+      opacity: 0.88;
       font-weight: 500;
     }
     .v2-up-track {
@@ -301,7 +301,7 @@
       width: 0%;
       border-radius: 999px;
       background: linear-gradient(90deg, #2563eb, #38bdf8);
-      transition: width 0.15s ease;
+      transition: width 0.14s ease;
     }
     .v2-up-fill.processing {
       width: 100% !important;
@@ -881,16 +881,17 @@ if (toolSearch) {
   const lblEl = document.getElementById("v2UpLabel");
   const metaEl = document.getElementById("v2UpMeta");
   const fillEl = document.getElementById("v2UpFill");
-
-  let readyTimer = null;
-  let activeUploads = 0;
-  let lastFileSig = "";
+  const hasRunBtn = typeof runBtn !== "undefined" && runBtn;
+  let origRunText = hasRunBtn ? runBtn.textContent : "Process & Download";
 
   const fmtBytes = (b) => {
     if (!b || b <= 0) return "0 KB";
     if (b >= 1048576) return (b / 1048576).toFixed(2) + " MB";
     return Math.max(1, Math.round(b / 1024)) + " KB";
   };
+
+  const fileKey = (f) => `${f.name}|${f.size}|${f.lastModified}`;
+  const filesSig = (list) => list.map(fileKey).join("||");
 
   const setBar = (label, meta, pct, mode = "") => {
     box.style.display = "block";
@@ -900,45 +901,175 @@ if (toolSearch) {
     if (!mode) fillEl.style.width = Math.max(0, Math.min(100, pct)) + "%";
   };
 
-  const hideBar = () => {
-    clearTimeout(readyTimer);
-    box.style.display = "none";
-  };
+  const hideBar = () => { box.style.display = "none"; };
 
-  const onFilesChanged = () => {
-    if (typeof selectedFiles === "undefined" || !selectedFiles.length) {
-      lastFileSig = "";
-      if (activeUploads === 0) hideBar();
-      return;
+  const lockRunBtn = (locked, txt) => {
+    if (!hasRunBtn) return;
+    if (locked) {
+      if (!runBtn.dataset.v2Locked) {
+        origRunText = runBtn.textContent || "Process & Download";
+        runBtn.dataset.v2Locked = "1";
+      }
+      runBtn.disabled = true;
+      if (txt) runBtn.textContent = txt;
+    } else if (runBtn.dataset.v2Locked) {
+      runBtn.disabled = false;
+      runBtn.textContent = origRunText;
+      delete runBtn.dataset.v2Locked;
     }
-    const sig = selectedFiles.map((f) => `${f.name}:${f.size}:${f.lastModified}`).join("|");
-    if (sig === lastFileSig) return;
-    lastFileSig = sig;
-    if (activeUploads > 0) return;
-
-    const total = selectedFiles.reduce((s, f) => s + (f.size || 0), 0);
-    const countTxt = selectedFiles.length === 1 ? selectedFiles[0].name : `${selectedFiles.length} files`;
-    clearTimeout(readyTimer);
-    setBar(`⬆️ File upload ke liye load ho rahi hai...`, fmtBytes(total), 35, "");
-    readyTimer = setTimeout(() => {
-      if (activeUploads > 0) return;
-      setBar(`✓ Ready: ${countTxt}`, `${fmtBytes(total)} · 100%`, 100, "done");
-    }, 280);
   };
 
+  let stageState = {
+    sig: "",
+    id: null,
+    keys: [],
+    promise: null,
+    xhr: null,
+    failed: false,
+  };
+
+  const cleanupStage = (id) => {
+    if (!id) return;
+    const url = `/api/stage-cleanup/${id}`;
+    try {
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon(url);
+      } else {
+        nativeFetch(url, { method: "POST", keepalive: true }).catch(() => {});
+      }
+    } catch (_) {}
+  };
+
+  window.addEventListener("pagehide", () => {
+    if (stageState.id) cleanupStage(stageState.id);
+  });
+
+  const resetStage = (hide = true) => {
+    if (stageState.xhr) {
+      try { stageState.xhr.abort(); } catch (_) {}
+    }
+    if (stageState.id) cleanupStage(stageState.id);
+    stageState = { sig: "", id: null, keys: [], promise: null, xhr: null, failed: false };
+    lockRunBtn(false);
+    if (hide) hideBar();
+  };
+
+  const startStaging = (files) => {
+    const list = Array.from(files || []);
+    if (!list.length) {
+      resetStage(true);
+      return null;
+    }
+    const sig = filesSig(list);
+    if (sig === stageState.sig && (stageState.id || stageState.promise)) {
+      return stageState.promise;
+    }
+
+    resetStage(false);
+    const totalBytes = list.reduce((s, f) => s + (f.size || 0), 0);
+    const keys = list.map(fileKey);
+    const countLabel = list.length === 1 ? list[0].name : `${list.length} files`;
+
+    const fd = new FormData();
+    list.forEach((f) => fd.append("files", f, f.name));
+
+    stageState.sig = sig;
+    stageState.keys = keys;
+
+    const p = new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      stageState.xhr = xhr;
+      const t0 = Date.now();
+      xhr.open("POST", "/api/stage-upload", true);
+
+      lockRunBtn(true, "Uploading... 0%");
+      setBar("Step 1/2 · ⬆️ Server par upload ho raha hai...", `0% · ${fmtBytes(totalBytes)}`, 2, "");
+
+      xhr.upload.onprogress = (e) => {
+        if (stageState.xhr !== xhr) return;
+        const tot = e.lengthComputable && e.total > 0 ? e.total : totalBytes;
+        const loaded = e.loaded || 0;
+        const pct = tot > 0 ? Math.min(99, Math.round((loaded / tot) * 100)) : 50;
+        const sec = Math.max(0.2, (Date.now() - t0) / 1000);
+        const speed = fmtBytes(loaded / sec) + "/s";
+        setBar(
+          "Step 1/2 · ⬆️ Server par upload ho raha hai...",
+          `${pct}% (${fmtBytes(loaded)} / ${fmtBytes(tot)}) · ${speed}`,
+          pct,
+          ""
+        );
+        lockRunBtn(true, `Uploading... ${pct}%`);
+      };
+
+      xhr.upload.onload = () => {
+        if (stageState.xhr !== xhr) return;
+        setBar("Step 1/2 · ⬆️ Upload complete, verify ho raha hai...", "99%", 99, "processing");
+        lockRunBtn(true, "Finalizing upload...");
+      };
+
+      xhr.onload = () => {
+        if (stageState.xhr !== xhr) return resolve(null);
+        stageState.xhr = null;
+        lockRunBtn(false);
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const data = JSON.parse(xhr.responseText);
+            stageState.id = data.upload_id;
+            stageState.failed = false;
+            setBar(
+              `Step 1/2 · ✓ Uploaded: ${countLabel} (${fmtBytes(totalBytes)})`,
+              "Ready · Ab Process button dabayein",
+              100,
+              "done"
+            );
+            return resolve(data.upload_id);
+          } catch (_) {}
+        }
+        let errMsg = `Upload error (HTTP ${xhr.status})`;
+        try {
+          const j = JSON.parse(xhr.responseText);
+          if (j && j.detail) errMsg = j.detail;
+        } catch (_) {}
+        stageState.failed = true;
+        setBar(`✕ Upload fail: ${errMsg}`, "Dobara try karein", 100, "err");
+        resolve(null);
+      };
+
+      xhr.onerror = () => {
+        if (stageState.xhr !== xhr) return resolve(null);
+        stageState.xhr = null;
+        stageState.failed = true;
+        lockRunBtn(false);
+        setBar("✕ Network error — upload ruk gaya", "Dobara select karein", 100, "err");
+        resolve(null);
+      };
+
+      xhr.onabort = () => resolve(null);
+      xhr.send(fd);
+    });
+
+    stageState.promise = p;
+    return p;
+  };
+
+  // Start real server upload BEFORE tool auto-previews trigger
   if (typeof renderFiles === "function") {
     const _origRF = renderFiles;
     renderFiles = function () {
+      if (typeof selectedFiles !== "undefined" && selectedFiles.length) {
+        startStaging(selectedFiles);
+      } else {
+        resetStage(true);
+      }
       _origRF();
-      onFilesChanged();
     };
   }
+
   if (typeof selectTool === "function") {
     const _origST = selectTool;
     selectTool = function (tool) {
+      resetStage(true);
       _origST(tool);
-      lastFileSig = "";
-      if (activeUploads === 0) hideBar();
     };
   }
 
@@ -955,94 +1086,146 @@ if (toolSearch) {
   };
 
   const nativeFetch = window.fetch.bind(window);
-  window.fetch = (input, init) => {
-    const url = typeof input === "string" ? input : (input && input.url) || "";
-    const method = ((init && init.method) || "GET").toUpperCase();
-    const isApiUpload = method === "POST" && url.includes("/api/") && init && init.body instanceof FormData;
-    if (!isApiUpload) return nativeFetch(input, init);
 
-    const isPreviewApi = url.includes("/api/inspect") || url.includes("/api/edit-text/extract");
-    let totalFilesBytes = 0;
-    for (const v of init.body.values()) {
-      if (v instanceof File) totalFilesBytes += v.size || 0;
-    }
-
+  const sendViaXhr = (url, body, headersObj, isPreviewApi, usingStaged) => {
     return new Promise((resolve, reject) => {
-      clearTimeout(readyTimer);
-      activeUploads += 1;
-      const startTs = Date.now();
       const xhr = new XMLHttpRequest();
       xhr.open("POST", url, true);
       xhr.responseType = "blob";
 
-      if (init.headers) {
-        const hdrs = new Headers(init.headers);
-        hdrs.forEach((val, key) => {
-          if (key.toLowerCase() !== "content-type") xhr.setRequestHeader(key, val);
-        });
+      Object.entries(headersObj || {}).forEach(([k, v]) => {
+        if (k.toLowerCase() !== "content-type") xhr.setRequestHeader(k, v);
+      });
+
+      if (usingStaged) {
+        setBar(
+          isPreviewApi ? "⚙️ Page preview taiyaar ho raha hai..." : "Step 2/2 · ⚙️ Processing chal rahi hai...",
+          "File server par ready hai...",
+          100,
+          "processing"
+        );
+      } else {
+        const t0 = Date.now();
+        xhr.upload.onprogress = (e) => {
+          const pct = e.lengthComputable && e.total > 0 ? Math.min(99, Math.round((e.loaded / e.total) * 100)) : 50;
+          const speed = fmtBytes(e.loaded / Math.max(0.2, (Date.now() - t0) / 1000)) + "/s";
+          setBar("⬆️ Uploading...", `${pct}% · ${speed}`, pct, "");
+        };
+        xhr.upload.onload = () => {
+          setBar("⚙️ Processing chal rahi hai...", "Please wait...", 100, "processing");
+        };
       }
-
-      const startLbl = isPreviewApi ? "⬆️ Preview ke liye uploading..." : "⬆️ Uploading...";
-      setBar(startLbl, `0% · ${fmtBytes(totalFilesBytes)}`, 3, "");
-
-      xhr.upload.onprogress = (e) => {
-        const tot = e.lengthComputable && e.total > 0 ? e.total : totalFilesBytes;
-        const loaded = e.loaded || 0;
-        const pct = tot > 0 ? Math.min(99, Math.round((loaded / tot) * 100)) : 50;
-        const sec = Math.max(0.2, (Date.now() - startTs) / 1000);
-        const speed = fmtBytes(loaded / sec) + "/s";
-        const meta = tot > 0 ? `${pct}% (${fmtBytes(loaded)} / ${fmtBytes(tot)}) · ${speed}` : `${fmtBytes(loaded)} · ${speed}`;
-        setBar(startLbl, meta, pct, "");
-        if (!isPreviewApi && typeof statusBox !== "undefined" && statusBox) {
-          statusBox.textContent = `Uploading... ${pct}% (${fmtBytes(loaded)} / ${fmtBytes(tot)})`;
-        }
-      };
-
-      xhr.upload.onload = () => {
-        const procLbl = isPreviewApi ? "⚙️ Page preview taiyaar ho raha hai..." : "⚙️ Upload 100% · Server par process ho raha hai...";
-        setBar(procLbl, "Please wait...", 100, "processing");
-        if (!isPreviewApi && typeof statusBox !== "undefined" && statusBox) {
-          statusBox.textContent = "Upload complete (100%) — Server par process ho raha hai...";
-        }
-      };
 
       xhr.onprogress = (e) => {
         if (!isPreviewApi && e.lengthComputable && e.total > 524288) {
           const pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
-          setBar("⬇️ Output file download ho rahi hai...", `${pct}% (${fmtBytes(e.loaded)} / ${fmtBytes(e.total)})`, pct, "");
+          setBar("Step 2/2 · ⬇️ Output download ho raha hai...", `${pct}% (${fmtBytes(e.loaded)} / ${fmtBytes(e.total)})`, pct, "");
         }
       };
 
       xhr.onload = () => {
-        activeUploads = Math.max(0, activeUploads - 1);
         if (!xhr.status) {
           setBar("✕ Network error — dobara try karein", "", 100, "err");
           return reject(new TypeError("Network request failed"));
         }
         const headers = parseHeaders(xhr.getAllResponseHeaders());
-        const body = (xhr.status === 204 || xhr.status === 304) ? null : xhr.response;
+        const respBody = (xhr.status === 204 || xhr.status === 304) ? null : xhr.response;
         if (xhr.status >= 200 && xhr.status < 300) {
-          setBar(isPreviewApi ? "✓ Preview ready!" : "✓ Upload & Process complete!", "100%", 100, "done");
-        } else {
+          setBar(
+            isPreviewApi ? "Step 1/2 · ✓ Uploaded & Preview Ready" : "Step 2/2 · ✓ Process & Download Complete!",
+            "100%",
+            100,
+            "done"
+          );
+        } else if (xhr.status !== 410) {
           setBar("✕ Process fail ho gaya", `HTTP ${xhr.status}`, 100, "err");
         }
-        resolve(new Response(body, { status: xhr.status, statusText: xhr.statusText || "", headers }));
+        resolve(new Response(respBody, { status: xhr.status, statusText: xhr.statusText || "", headers }));
       };
 
       xhr.onerror = () => {
-        activeUploads = Math.max(0, activeUploads - 1);
-        setBar("✕ Upload ruk gaya (Network error)", "", 100, "err");
+        setBar("✕ Network error", "", 100, "err");
         reject(new TypeError("Network error"));
       };
 
-      xhr.onabort = () => {
-        activeUploads = Math.max(0, activeUploads - 1);
-        hideBar();
-        reject(new DOMException("Aborted", "AbortError"));
-      };
-
-      xhr.send(init.body);
+      xhr.send(body);
     });
+  };
+
+  window.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : (input && input.url) || "";
+    const method = ((init && init.method) || "GET").toUpperCase();
+    const isToolPost =
+      method === "POST" &&
+      url.includes("/api/") &&
+      !url.includes("/api/stage-") &&
+      init &&
+      init.body instanceof FormData;
+
+    if (!isToolPost) return nativeFetch(input, init);
+
+    const isPreviewApi = url.includes("/api/inspect") || url.includes("/api/edit-text/extract");
+
+    // Wait if Step 1 upload is still running
+    if (stageState.promise && !stageState.id && !stageState.failed) {
+      await stageState.promise;
+    }
+
+    const baseHeaders = {};
+    if (init.headers) {
+      new Headers(init.headers).forEach((v, k) => { baseHeaders[k] = v; });
+    }
+
+    const buildStagedPayload = (uid) => {
+      const stagedMap = [];
+      const lightFd = new FormData();
+      const usedIdx = new Set();
+      for (const [k, v] of init.body.entries()) {
+        if (v instanceof File) {
+          const fk = fileKey(v);
+          const matchIdx = stageState.keys.findIndex((sk, i) => sk === fk && !usedIdx.has(i));
+          if (matchIdx !== -1) {
+            usedIdx.add(matchIdx);
+            stagedMap.push({ field: k, idx: matchIdx });
+            continue;
+          }
+        }
+        lightFd.append(k, v);
+      }
+      if (!stagedMap.length) return null;
+      lightFd.append("_staged", "1");
+      return {
+        body: lightFd,
+        headers: {
+          ...baseHeaders,
+          "X-Staged-Id": uid,
+          "X-Staged-Map": JSON.stringify(stagedMap),
+        },
+      };
+    };
+
+    if (stageState.id) {
+      const payload = buildStagedPayload(stageState.id);
+      if (payload) {
+        let res = await sendViaXhr(url, payload.body, payload.headers, isPreviewApi, true);
+        // Auto re-stage if 15-min server cache expired (HTTP 410)
+        if (res.status === 410 && typeof selectedFiles !== "undefined" && selectedFiles.length) {
+          stageState.id = null;
+          stageState.sig = "";
+          const newId = await startStaging(selectedFiles);
+          if (newId) {
+            const retryPayload = buildStagedPayload(newId);
+            if (retryPayload) {
+              res = await sendViaXhr(url, retryPayload.body, retryPayload.headers, isPreviewApi, true);
+            }
+          }
+        }
+        return res;
+      }
+    }
+
+    // Fallback: direct upload if staging wasn't used
+    return sendViaXhr(url, init.body, baseHeaders, isPreviewApi, false);
   };
 })();
 </script>
@@ -1084,7 +1267,7 @@ if (toolSearch) {
   const origFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : (input && input.url) || "";
-    const isToolApi = url.includes("/api/") && !url.includes("/api/inspect") && !url.includes("/api/edit-text/extract");
+    const isToolApi = url.includes("/api/") && !url.includes("/api/inspect") && !url.includes("/api/stage-") && !url.includes("/api/edit-text/extract");
     let inBytes = 0;
     if (isToolApi && init && init.body instanceof FormData) {
       for (const val of init.body.values()) {
