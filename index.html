@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Studio — 19-in-1 Offline PDF Suite</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-hover: #273549;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --success: #10b981;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 1080px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px; }
+    header h1 { margin: 0; font-size: 1.55rem; letter-spacing: -0.02em; }
+    header span { font-size: 0.85rem; color: var(--muted); background: var(--card); padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); }
+
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .tab-btn {
+      background: var(--card); border: 1px solid var(--border); color: var(--muted);
+      padding: 7px 14px; border-radius: 999px; cursor: pointer; font-size: 0.85rem; font-weight: 500;
+    }
+    .tab-btn:hover { color: var(--text); border-color: var(--accent); }
+    .tab-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-bottom: 22px; }
+    .tool-btn {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 13px 15px; border-radius: 12px; text-align: left; cursor: pointer;
+      transition: 0.15s ease;
+    }
+    .tool-btn:hover { background: var(--card-hover); border-color: var(--accent); }
+    .tool-btn.active { border-color: var(--accent); background: rgba(59, 130, 246, 0.16); }
+    .tool-title { font-weight: 600; font-size: 0.94rem; display: block; margin-bottom: 3px; }
+    .tool-desc { font-size: 0.77rem; color: var(--muted); }
+    .badge {
+      display: inline-block; font-size: 0.66rem; font-weight: 700; padding: 2px 6px;
+      border-radius: 6px; background: rgba(16, 185, 129, 0.2); color: #6ee7b7; margin-left: 6px; vertical-align: middle;
+    }
+
+    .workspace { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px; }
+    .workspace h2 { margin-top: 0; font-size: 1.2rem; }
+    .dropzone {
+      border: 2px dashed var(--border); border-radius: 12px; padding: 24px; text-align: center;
+      cursor: pointer; transition: 0.15s; margin-bottom: 16px; background: rgba(15, 23, 42, 0.45);
+    }
+    .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: rgba(59, 130, 246, 0.08); }
+    .file-list { list-style: none; padding: 0; margin: 0 0 16px 0; }
+    .file-item {
+      display: flex; justify-content: space-between; align-items: center;
+      background: var(--bg); border: 1px solid var(--border); padding: 8px 12px;
+      border-radius: 8px; margin-bottom: 8px; font-size: 0.9rem;
+    }
+    .file-actions button, .sec-btn {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 4px 10px; border-radius: 6px; cursor: pointer; margin-left: 4px; font-size: 0.84rem;
+    }
+    .file-actions button:hover, .sec-btn:hover { border-color: var(--accent); }
+
+    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    input[type="text"], input[type="password"], input[type="number"], input[type="file"], select {
+      width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); font-size: 0.95rem;
+    }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; padding-top: 26px; }
+
+    /* Visual Organizer Grid */
+    .visual-box { display: none; margin-bottom: 18px; }
+    .visual-box.show { display: block; }
+    .visual-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
+    .visual-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 12px; }
+    .page-card {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px;
+      text-align: center; cursor: grab; transition: 0.15s; user-select: none;
+    }
+    .page-card.dragging { opacity: 0.45; border-color: var(--accent); }
+    .page-card.over { border-color: var(--success); transform: scale(1.03); }
+    .thumb-wrap {
+      height: 155px; display: flex; align-items: center; justify-content: center;
+      overflow: hidden; background: #0b1222; border-radius: 6px; margin-bottom: 6px;
+    }
+    .thumb-wrap img { max-width: 100%; max-height: 100%; transition: transform 0.15s ease; }
+    .thumb-placeholder { font-size: 0.8rem; color: var(--muted); padding: 10px; }
+    .page-meta { font-size: 0.78rem; color: var(--muted); margin-bottom: 6px; }
+    .page-btns { display: flex; justify-content: center; gap: 4px; }
+    .page-btns button {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 3px 7px; border-radius: 5px; cursor: pointer; font-size: 0.78rem;
+    }
+    .page-btns button:hover { border-color: var(--accent); }
+    .page-btns button.del:hover { border-color: var(--danger); color: #fca5a5; }
+
+    /* Signature Pad */
+    .sig-box { display: none; margin-bottom: 18px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: rgba(15, 23, 42, 0.45); }
+    .sig-box.show { display: block; }
+    .sig-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px; }
+    canvas#sigCanvas {
+      width: 100%; max-width: 460px; height: 150px; background: #f8fafc;
+      border-radius: 8px; border: 2px solid var(--border); cursor: crosshair; touch-action: none; display: block;
+    }
+    .sig-or { margin-top: 12px; font-size: 0.82rem; color: var(--muted); }
+
+    .primary-btn {
+      background: var(--accent); color: #fff; border: none; padding: 12px 22px;
+      border-radius: 10px; font-weight: 600; font-size: 0.98rem; cursor: pointer;
+    }
+    .primary-btn:hover { background: var(--accent-hover); }
+    .primary-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .status { margin-top: 14px; font-size: 0.92rem; padding: 10px 14px; border-radius: 8px; display: none; }
+    .status.ok { display: block; background: rgba(16, 185, 129, 0.15); border: 1px solid var(--success); color: #6ee7b7; }
+    .status.err { display: block; background: rgba(239, 68, 68, 0.15); border: 1px solid var(--danger); color: #fca5a5; }
+  
+    body.light {
+      --bg: #f1f5f9; --card: #ffffff; --card-hover: #f8fafc;
+      --border: #cbd5e1; --text: #0f172a; --muted: #475569;
+    }
+    body.light .dropzone, body.light .sig-box { background: #f8fafc; }
+    body.light .thumb-wrap { background: #e2e8f0; }
+    .hdr-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .theme-btn {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 6px 12px; border-radius: 999px; cursor: pointer; font-size: 0.84rem;
+    }
+    .theme-btn:hover { border-color: var(--accent); }
+    .controls-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .controls-bar .tabs { margin-bottom: 0; }
+    .search-box {
+      width: 245px !important; max-width: 100%; padding: 8px 14px !important;
+      border-radius: 999px !important; font-size: 0.86rem !important;
+    }
+    .prog-wrap {
+      display: none; width: 100%; height: 6px; background: var(--bg);
+      border-radius: 999px; overflow: hidden; margin-top: 14px; border: 1px solid var(--border);
+    }
+    .prog-wrap.show { display: block; }
+    .prog-bar {
+      width: 38%; height: 100%; background: linear-gradient(90deg, var(--accent), var(--success));
+      border-radius: 999px; animation: indet 1.1s infinite ease-in-out;
+    }
+    @keyframes indet { 0% { transform: translateX(-110%); } 100% { transform: translateX(280%); } }
+    footer {
+      margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+      font-size: 0.8rem; color: var(--muted);
+    }
+
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>PDF Studio</h1>
+    <div class="hdr-right"><span>19 Tools • 100% Private</span><button type="button" class="theme-btn" id="themeBtn">☀ Light</button></div>
+  </header>
+
+  <div class="controls-bar"><div class="tabs" id="catTabs"></div><input type="text" id="toolSearch" class="search-box" placeholder="Search tools (OCR, Sign, Crop)..." /></div>
+  <div class="grid" id="toolGrid"></div>
+
+  <div class="workspace">
+    <h2 id="wsTitle">Visual Organizer</h2>
+    <div class="dropzone" id="dropzone">
+      <div id="dropText">Files yahan drag &amp; drop karein ya click karke chunein</div>
+      <input type="file" id="fileInput" hidden />
+    </div>
+    <ul class="file-list" id="fileList"></ul>
+
+    <!-- Visual Page Organizer Section -->
+    <div class="visual-box" id="visualBox">
+      <div class="visual-bar">
+        <span id="visualSummary" style="font-size:0.88rem;color:var(--muted);">Pages load ho rahe hain...</span>
+        <button type="button" class="sec-btn" id="resetVisualBtn">Reset Order</button>
+      </div>
+      <div class="visual-grid" id="visualGrid"></div>
+    </div>
+
+    <!-- Signature Pad Section -->
+    <div class="sig-box" id="sigBox">
+      <div class="sig-toolbar">
+        <label style="margin:0;color:var(--text);font-weight:600;">Yahan Signature Draw Karein (Transparent Ink)</label>
+        <div>
+          <select id="sigColor" style="width:auto;padding:5px 8px;font-size:0.85rem;">
+            <option value="#1e3a8a">Blue Ink</option>
+            <option value="#0f172a">Black Ink</option>
+          </select>
+          <button type="button" class="sec-btn" id="clearSigBtn">Clear</button>
+        </div>
+      </div>
+      <canvas id="sigCanvas" width="460" height="150"></canvas>
+      <div class="sig-or">
+        Ya apni signature PNG/JPG image upload karein (optional — draw ke bajay yeh use hogi):
+        <input type="file" id="sigFileInput" accept="image/*" style="margin-top:6px;" />
+      </div>
+    </div>
+
+    <div class="fields" id="extraFields"></div>
+    <button class="primary-btn" id="runBtn">Process &amp; Download</button>
+    <div class="prog-wrap" id="progWrap"><div class="prog-bar"></div></div>
+    <div class="status" id="statusBox"></div>
+  </div>
+  <footer><span>PDF Studio — 19-in-1 PDF Suite</span><span>Zero permanent storage • Files auto-deleted after download</span></footer>
+</div>
+
+<script>
+const CATEGORIES = [
+  { id: "all", label: "All (19)" },
+  { id: "organize", label: "Organize" },
+  { id: "convert", label: "Convert" },
+  { id: "edit", label: "Edit & Security" },
+  { id: "pro", label: "Print & Pro" }
+];
+
+const TOOLS = [
+  { id: "visual", cat: "organize", title: "Visual Organizer", badge: "NEW", desc: "Live preview se drag, rotate & delete", endpoint: "/api/visual-organize", accept: ".pdf", multiple: false, out: "visual_organized.pdf", fields: [] },
+  { id: "merge", cat: "organize", title: "Merge PDF", desc: "Kai PDFs ko ek mein jodein", endpoint: "/api/merge", accept: ".pdf", multiple: true, out: "merged.pdf", fields: [] },
+  { id: "split", cat: "organize", title: "Split / Extract", desc: "Specific pages nikalein ya ZIP", endpoint: "/api/split", accept: ".pdf", multiple: false, out: "extracted.pdf", fields: [
+    { name: "pages", label: "Pages (jaise: 1-3, 5 — khali = sab)", type: "text", placeholder: "1-3, 5" },
+    { name: "mode", label: "Output Format", type: "select", options: [["single", "Ek Single PDF mein"], ["zip", "Har page alag PDF (ZIP)"]] }
+  ]},
+  { id: "organize", cat: "organize", title: "Quick Rotate & Delete", desc: "Page numbers likh kar rotate/delete", endpoint: "/api/organize", accept: ".pdf", multiple: false, out: "organized.pdf", fields: [
+    { name: "rotate_angle", label: "Rotate Angle", type: "select", options: [["0", "Rotate nahi karna"], ["90", "90° Clockwise"], ["180", "180° Flip"], ["270", "270° Anti-Clockwise"]] },
+    { name: "rotate_pages", label: "Rotate pages (khali = sab)", type: "text", placeholder: "1, 4-6" },
+    { name: "delete_pages", label: "Delete pages", type: "text", placeholder: "2, 7" }
+  ]},
+  { id: "compress", cat: "pro", title: "Compress PDF", desc: "File size kam karein", endpoint: "/api/compress", accept: ".pdf", multiple: false, out: "compressed.pdf", fields: [
+    { name: "level", label: "Compression Level", type: "select", options: [["low", "Low (High Quality)"], ["medium", "Medium (Balanced)"], ["high", "High (Smallest Size)"]] }
+  ]},
+  { id: "layout", cat: "pro", title: "Print & A4 Layout", badge: "NEW", desc: "A4 fit, 2-in-1, 4-in-1, ya Black & White", endpoint: "/api/layout", accept: ".pdf", multiple: false, out: "layout_a4.pdf", fields: [
+    { name: "layout_mode", label: "Layout Option", type: "select", options: [
+      ["a4", "Standard A4 Size mein Fit karein"],
+      ["2up", "2 Pages per Sheet (A4 Landscape — Notes Print)"],
+      ["4up", "4 Pages per Sheet (A4 Portrait — Paper Saver)"],
+      ["grayscale", "Black & White (Grayscale Print)"]
+    ]}
+  ]},
+  { id: "img2pdf", cat: "convert", title: "Images to PDF", desc: "JPG/PNG/WebP ko PDF banayein", endpoint: "/api/img-to-pdf", accept: "image/*", multiple: true, out: "images_combined.pdf", fields: [] },
+  { id: "pdf2img", cat: "convert", title: "PDF to Images", desc: "Pages ko PNG ZIP mein nikalein", endpoint: "/api/pdf-to-img", accept: ".pdf", multiple: false, out: "pdf_images.zip", fields: [
+    { name: "dpi", label: "Image Quality (DPI)", type: "select", options: [["100", "100 DPI (Fast)"], ["150", "150 DPI (Standard)"], ["300", "300 DPI (HD Print)"]] }
+  ]},
+  { id: "office2pdf", cat: "convert", title: "Office to PDF", desc: "Word, Excel, PPT ko PDF banayein", endpoint: "/api/office-to-pdf", accept: ".doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.txt", multiple: false, out: "converted.pdf", fields: [] },
+  { id: "pdf2word", cat: "convert", title: "PDF to Word / Text", desc: "PDF ko editable .docx ya .txt banayein", endpoint: "/api/pdf-to-word", accept: ".pdf", multiple: false, out: "converted.docx", fields: [
+    { name: "out_format", label: "Output Format", type: "select", options: [["docx", "Editable Word (.docx)"], ["txt", "Plain Text (.txt)"]] }
+  ]},
+  { id: "ocr", cat: "pro", title: "Offline OCR", desc: "Scan/Photo se Hindi+English text", endpoint: "/api/ocr", accept: ".pdf,image/*", multiple: false, out: "searchable.pdf", fields: [
+    { name: "lang", label: "Language", type: "select", options: [["eng+hin", "English + Hindi (Mix)"], ["eng", "Sirf English"], ["hin", "Sirf Hindi (हिन्दी)"]] },
+    { name: "output_type", label: "Output Mode", type: "select", options: [["pdf", "Searchable PDF (Copyable text layer)"], ["txt", "Extracted Text File (.txt)"]] }
+  ]},
+  { id: "sign", cat: "edit", title: "Sign PDF", desc: "Signature draw ya upload karke lagayein", endpoint: "/api/sign", accept: ".pdf", multiple: false, out: "signed.pdf", fields: [
+    { name: "page_mode", label: "Kis Page Par Lagayein?", type: "select", options: [["last", "Last Page par"], ["first", "First Page par"], ["all", "Saare Pages par"], ["custom", "Specific Pages (neeche likhein)"]] },
+    { name: "custom_page", label: "Specific Page (agar Custom chuna ho)", type: "text", placeholder: "1, 3" },
+    { name: "position", label: "Position", type: "select", options: [["bottom-right", "Bottom Right"], ["bottom-left", "Bottom Left"], ["bottom-center", "Bottom Center"], ["top-right", "Top Right"], ["center", "Center"]] },
+    { name: "width_pct", label: "Signature Size", type: "select", options: [["15", "Small (15%)"], ["22", "Medium (22%)"], ["30", "Large (30%)"]] }
+  ]},
+  { id: "watermark", cat: "edit", title: "Watermark & Page No.", desc: "Text stamp aur page numbers", endpoint: "/api/watermark", accept: ".pdf", multiple: false, out: "stamped.pdf", fields: [
+    { name: "text", label: "Watermark Text (optional)", type: "text", placeholder: "CONFIDENTIAL / NOTES" },
+    { name: "page_numbers", label: "Bottom mein 'Page X of Y' lagayein", type: "checkbox" }
+  ]},
+  { id: "security", cat: "edit", title: "Protect / Unlock", desc: "Password lagayein ya hatayein", endpoint: "/api/security", accept: ".pdf", multiple: false, out: "secured.pdf", fields: [
+    { name: "action", label: "Action", type: "select", options: [["protect", "Password Lagayein (Lock)"], ["unlock", "Password Hatayein (Unlock)"]] },
+    { name: "password", label: "Password", type: "password", placeholder: "Password likhein" }
+  ]},
+  { id: "metadata", cat: "edit", title: "Metadata Editor", badge: "NEW", desc: "Title/Author edit ya 1-click privacy wipe", endpoint: "/api/metadata", accept: ".pdf", multiple: false, out: "metadata_updated.pdf", fields: [
+    { name: "mode", label: "Action", type: "select", options: [["edit", "Metadata Edit karein"], ["wipe", "Saara Hidden Metadata Clean karein (Privacy)"]] },
+    { name: "title", label: "Title", type: "text", placeholder: "Document Title" },
+    { name: "author", label: "Author", type: "text", placeholder: "Author Name" },
+    { name: "subject", label: "Subject", type: "text", placeholder: "Subject / Topic" },
+    { name: "keywords", label: "Keywords", type: "text", placeholder: "tag1, tag2" }
+  ]},
+  { id: "redact", cat: "edit", title: "Redact (Hide Info)", badge: "PRO", desc: "Aadhaar/Phone/Text permanently blackout karein", endpoint: "/api/redact", accept: ".pdf", multiple: false, out: "redacted.pdf", fields: [
+    { name: "terms", label: "Hide karne wale words/numbers (comma se alag)", type: "text", placeholder: "9876543210, ABCDE1234F, Confidential" }
+  ]},
+  { id: "crop", cat: "organize", title: "Crop / Trim Margins", badge: "PRO", desc: "Extra border auto-trim ya % se crop karein", endpoint: "/api/crop", accept: ".pdf", multiple: false, out: "cropped.pdf", fields: [
+    { name: "mode", label: "Crop Mode", type: "select", options: [["auto", "Auto-Trim White Margins"], ["manual", "Manual % Crop (neeche values dalein)"]] },
+    { name: "top", label: "Top Crop (%)", type: "number", placeholder: "5" },
+    { name: "bottom", label: "Bottom Crop (%)", type: "number", placeholder: "5" },
+    { name: "left", label: "Left Crop (%)", type: "number", placeholder: "5" },
+    { name: "right", label: "Right Crop (%)", type: "number", placeholder: "5" }
+  ]},
+  { id: "flatten", cat: "pro", title: "Flatten & Repair", badge: "PRO", desc: "Forms/Sign permanently lock ya corrupt PDF repair", endpoint: "/api/flatten", accept: ".pdf", multiple: false, out: "flatten.pdf", fields: [
+    { name: "mode", label: "Action", type: "select", options: [["flatten", "Flatten (Uneditable Lock PDF)"], ["repair", "Repair & Clean Structure"]] },
+    { name: "dpi", label: "Flatten Quality (DPI)", type: "select", options: [["150", "150 DPI (Standard)"], ["200", "200 DPI (Sharp)"], ["300", "300 DPI (Print HD)"]] }
+  ]},
+  { id: "compare", cat: "pro", title: "Compare 2 PDFs", badge: "PRO", desc: "2 PDFs ka side-by-side text diff report banayein", endpoint: "/api/compare", accept: ".pdf", multiple: true, out: "pdf_diff_report.html", fields: [] }
+];
+
+let activeCat = "all";
+let currentTool = TOOLS[0];
+let selectedFiles = [];
+let visualOrigPages = [];
+let visualPages = [];
+let dragSrcIdx = null;
+
+const catTabs = document.getElementById("catTabs");
+const toolGrid = document.getElementById("toolGrid");
+const wsTitle = document.getElementById("wsTitle");
+const fileInput = document.getElementById("fileInput");
+const dropzone = document.getElementById("dropzone");
+const fileList = document.getElementById("fileList");
+const extraFields = document.getElementById("extraFields");
+const runBtn = document.getElementById("runBtn");
+const statusBox = document.getElementById("statusBox");
+
+const visualBox = document.getElementById("visualBox");
+const visualGrid = document.getElementById("visualGrid");
+const visualSummary = document.getElementById("visualSummary");
+const resetVisualBtn = document.getElementById("resetVisualBtn");
+
+// Signature Pad
+const sigBox = document.getElementById("sigBox");
+const sigCanvas = document.getElementById("sigCanvas");
+const sigCtx = sigCanvas.getContext("2d");
+const sigColor = document.getElementById("sigColor");
+const clearSigBtn = document.getElementById("clearSigBtn");
+const sigFileInput = document.getElementById("sigFileInput");
+let isDrawing = false;
+let hasDrawn = false;
+
+function getPos(e) {
+  const rect = sigCanvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - rect.left) * (sigCanvas.width / rect.width),
+    y: (e.clientY - rect.top) * (sigCanvas.height / rect.height)
+  };
+}
+sigCanvas.addEventListener("pointerdown", (e) => {
+  isDrawing = true; hasDrawn = true;
+  sigCanvas.setPointerCapture(e.pointerId);
+  const p = getPos(e);
+  sigCtx.strokeStyle = sigColor.value;
+  sigCtx.lineWidth = 2.6; sigCtx.lineCap = "round"; sigCtx.lineJoin = "round";
+  sigCtx.beginPath(); sigCtx.moveTo(p.x, p.y);
+});
+sigCanvas.addEventListener("pointermove", (e) => {
+  if (!isDrawing) return;
+  const p = getPos(e);
+  sigCtx.lineTo(p.x, p.y); sigCtx.stroke();
+});
+sigCanvas.addEventListener("pointerup", () => { isDrawing = false; });
+sigCanvas.addEventListener("pointercancel", () => { isDrawing = false; });
+function clearSig() {
+  sigCtx.clearRect(0, 0, sigCanvas.width, sigCanvas.height);
+  hasDrawn = false; sigFileInput.value = "";
+}
+clearSigBtn.onclick = clearSig;
+
+function renderTabs() {
+  catTabs.innerHTML = "";
+  CATEGORIES.forEach(c => {
+    const b = document.createElement("button");
+    b.className = "tab-btn" + (c.id === activeCat ? " active" : "");
+    b.textContent = c.label;
+    b.onclick = () => { activeCat = c.id; renderTabs(); renderGrid(); };
+    catTabs.appendChild(b);
+  });
+}
+
+function renderGrid() {
+  toolGrid.innerHTML = "";
+  const q = (document.getElementById("toolSearch")?.value || "").trim().toLowerCase();
+  const list = TOOLS.filter(t => (activeCat === "all" || t.cat === activeCat) && (!q || t.title.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q)));
+  if (!list.length) { toolGrid.innerHTML = '<div style="color:var(--muted);font-size:0.9rem;padding:8px;">Koi matching tool nahi mila.</div>'; return; }
+  list.forEach(t => {
+    const btn = document.createElement("button");
+    btn.className = "tool-btn" + (t.id === currentTool.id ? " active" : "");
+    const badgeHtml = t.badge ? `<span class="badge">${t.badge}</span>` : "";
+    btn.innerHTML = `<span class="tool-title">${t.title}${badgeHtml}</span><span class="tool-desc">${t.desc}</span>`;
+    btn.onclick = () => selectTool(t);
+    toolGrid.appendChild(btn);
+  });
+}
+
+function selectTool(tool) {
+  currentTool = tool;
+  selectedFiles = [];
+  visualOrigPages = [];
+  visualPages = [];
+  statusBox.className = "status";
+  wsTitle.textContent = tool.title;
+  fileInput.accept = tool.accept;
+  fileInput.multiple = tool.multiple;
+  fileInput.value = "";
+  sigBox.classList.toggle("show", tool.id === "sign");
+  visualBox.classList.remove("show");
+  visualGrid.innerHTML = "";
+  clearSig();
+  renderGrid();
+  renderFiles();
+  renderFields();
+}
+
+function renderFields() {
+  extraFields.innerHTML = "";
+  currentTool.fields.forEach(f => {
+    const wrap = document.createElement("div");
+    if (f.type === "select") {
+      wrap.innerHTML = `<label>${f.label}</label><select name="${f.name}">${f.options.map(o => `<option value="${o[0]}">${o[1]}</option>`).join("")}</select>`;
+    } else if (f.type === "checkbox") {
+      wrap.className = "checkbox-row";
+      wrap.innerHTML = `<input type="checkbox" id="chk_${f.name}" name="${f.name}" /><label for="chk_${f.name}" style="margin:0;color:var(--text)">${f.label}</label>`;
+    } else {
+      wrap.innerHTML = `<label>${f.label}</label><input type="${f.type}" name="${f.name}" placeholder="${f.placeholder || ""}" />`;
+    }
+    extraFields.appendChild(wrap);
+  });
+}
+
+function renderFiles() {
+  fileList.innerHTML = "";
+  selectedFiles.forEach((f, idx) => {
+    const li = document.createElement("li");
+    li.className = "file-item";
+    const sizeKB = (f.size / 1024).toFixed(1);
+    const reorderBtns = currentTool.multiple
+      ? `<button onclick="moveFile(${idx}, -1)">↑</button><button onclick="moveFile(${idx}, 1)">↓</button>`
+      : "";
+    li.innerHTML = `<span>${idx + 1}. ${f.name} (${sizeKB} KB)</span><div class="file-actions">${reorderBtns}<button onclick="removeFile(${idx})">✕</button></div>`;
+    fileList.appendChild(li);
+  });
+}
+
+function renderVisualGrid() {
+  visualGrid.innerHTML = "";
+  visualSummary.textContent = `${visualPages.length} pages ready (drag karke reorder karein, ↻ rotate, ✕ delete)`;
+  visualPages.forEach((item, pos) => {
+    const card = document.createElement("div");
+    card.className = "page-card";
+    card.draggable = true;
+    card.dataset.pos = pos;
+
+    card.ondragstart = () => { dragSrcIdx = pos; card.classList.add("dragging"); };
+    card.ondragend = () => { card.classList.remove("dragging"); };
+    card.ondragover = (e) => { e.preventDefault(); card.classList.add("over"); };
+    card.ondragleave = () => { card.classList.remove("over"); };
+    card.ondrop = (e) => {
+      e.preventDefault();
+      card.classList.remove("over");
+      if (dragSrcIdx === null || dragSrcIdx === pos) return;
+      const [moved] = visualPages.splice(dragSrcIdx, 1);
+      visualPages.splice(pos, 0, moved);
+      dragSrcIdx = null;
+      renderVisualGrid();
+    };
+
+    const imgHtml = item.thumb
+      ? `<img src="${item.thumb}" style="transform: rotate(${item.rotate}deg);" />`
+      : `<div class="thumb-placeholder">Page ${item.page + 1}<br>(Preview cap)</div>`;
+
+    const rotLabel = item.rotate ? ` • ${item.rotate}°` : "";
+    card.innerHTML = `
+      <div class="thumb-wrap">${imgHtml}</div>
+      <div class="page-meta">#${pos + 1} (Orig P${item.page + 1}${rotLabel})</div>
+      <div class="page-btns">
+        <button type="button" onclick="moveVisual(${pos}, -1)">←</button>
+        <button type="button" onclick="rotateVisual(${pos})">↻</button>
+        <button type="button" onclick="moveVisual(${pos}, 1)">→</button>
+        <button type="button" class="del" onclick="deleteVisual(${pos})">✕</button>
+      </div>`;
+    visualGrid.appendChild(card);
+  });
+}
+
+window.moveVisual = (pos, dir) => {
+  const target = pos + dir;
+  if (target < 0 || target >= visualPages.length) return;
+  [visualPages[pos], visualPages[target]] = [visualPages[target], visualPages[pos]];
+  renderVisualGrid();
+};
+window.rotateVisual = (pos) => {
+  visualPages[pos].rotate = (visualPages[pos].rotate + 90) % 360;
+  renderVisualGrid();
+};
+window.deleteVisual = (pos) => {
+  if (visualPages.length <= 1) return;
+  visualPages.splice(pos, 1);
+  renderVisualGrid();
+};
+resetVisualBtn.onclick = () => {
+  visualPages = visualOrigPages.map(p => ({ ...p }));
+  renderVisualGrid();
+};
+
+async function inspectUploadedFile(file) {
+  const wantThumbs = currentTool.id === "visual";
+  if (wantThumbs) {
+    visualBox.classList.add("show");
+    visualSummary.textContent = "Pages ke thumbnails generate ho rahe hain...";
+    visualGrid.innerHTML = "";
+  }
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("thumbs", wantThumbs ? "true" : "false");
+
+  try {
+    const res = await fetch("/api/inspect", { method: "POST", body: fd });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Inspect fail ho gaya" }));
+      throw new Error(err.detail || "Inspect error");
+    }
+    const data = await res.json();
+    if (wantThumbs) {
+      visualOrigPages = data.pages.map(p => ({ page: p.index, thumb: p.thumb, rotate: 0 }));
+      visualPages = visualOrigPages.map(p => ({ ...p }));
+      renderVisualGrid();
+    } else if (currentTool.id === "metadata" && data.metadata) {
+      ["title", "author", "subject", "keywords"].forEach(k => {
+        const el = extraFields.querySelector(`[name="${k}"]`);
+        if (el) el.value = data.metadata[k] || "";
+      });
+      statusBox.textContent = `Current metadata load ho gaya (${data.total} pages)`;
+      statusBox.className = "status ok";
+    }
+  } catch (e) {
+    statusBox.textContent = e.message;
+    statusBox.className = "status err";
+    if (wantThumbs) visualBox.classList.remove("show");
+  }
+}
+
+window.moveFile = (idx, dir) => {
+  const target = idx + dir;
+  if (target < 0 || target >= selectedFiles.length) return;
+  [selectedFiles[idx], selectedFiles[target]] = [selectedFiles[target], selectedFiles[idx]];
+  renderFiles();
+};
+window.removeFile = (idx) => {
+  selectedFiles.splice(idx, 1);
+  renderFiles();
+  if (!selectedFiles.length) {
+    visualBox.classList.remove("show");
+    visualPages = [];
+  }
+};
+
+function addFiles(fileListObj) {
+  const incoming = Array.from(fileListObj);
+  if (!incoming.length) return;
+  statusBox.className = "status";
+  selectedFiles = currentTool.multiple ? [...selectedFiles, ...incoming] : [incoming[0]];
+  renderFiles();
+  if (currentTool.id === "visual" || currentTool.id === "metadata") {
+    inspectUploadedFile(selectedFiles[0]);
+  }
+}
+
+dropzone.onclick = () => fileInput.click();
+fileInput.onchange = (e) => addFiles(e.target.files);
+dropzone.ondragover = (e) => { e.preventDefault(); dropzone.classList.add("drag"); };
+dropzone.ondragleave = () => dropzone.classList.remove("drag");
+dropzone.ondrop = (e) => { e.preventDefault(); dropzone.classList.remove("drag"); addFiles(e.dataTransfer.files); };
+
+function canvasToBlob(canvas) {
+  return new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+}
+
+runBtn.onclick = async () => {
+  statusBox.className = "status";
+  if (!selectedFiles.length) {
+    statusBox.textContent = "Pehle koi file select karein.";
+    statusBox.className = "status err";
+    return;
+  }
+
+  const fd = new FormData();
+  if (currentTool.multiple) {
+    selectedFiles.forEach(f => fd.append("files", f));
+  } else {
+    fd.append("file", selectedFiles[0]);
+  }
+
+  if (currentTool.id === "visual") {
+    if (!visualPages.length) {
+      statusBox.textContent = "Pages load hone dein ya dobara file select karein.";
+      statusBox.className = "status err";
+      return;
+    }
+    const plan = visualPages.map(p => ({ page: p.page, rotate: p.rotate }));
+    fd.append("plan", JSON.stringify(plan));
+  }
+
+  if (currentTool.id === "sign") {
+    if (sigFileInput.files && sigFileInput.files.length > 0) {
+      fd.append("sig_image", sigFileInput.files[0]);
+    } else if (hasDrawn) {
+      const sigBlob = await canvasToBlob(sigCanvas);
+      fd.append("sig_image", sigBlob, "signature.png");
+    } else {
+      statusBox.textContent = "Pehle box mein signature draw karein ya PNG image upload karein.";
+      statusBox.className = "status err";
+      return;
+    }
+  }
+
+  extraFields.querySelectorAll("input, select").forEach(el => {
+    if (el.type === "checkbox") fd.append(el.name, el.checked ? "true" : "false");
+    else fd.append(el.name, el.value);
+  });
+
+  runBtn.disabled = true; document.getElementById("progWrap")?.classList.add("show");
+  runBtn.textContent = currentTool.id === "ocr" ? "OCR Chal Raha Hai..." : "Processing...";
+  try {
+    const res = await fetch(currentTool.endpoint, { method: "POST", body: fd });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({ detail: "Processing fail ho gayi." }));
+      throw new Error(errData.detail || "Error");
+    }
+    const blob = await res.blob();
+    const disp = res.headers.get("Content-Disposition") || "";
+    const match = disp.match(/filename="?([^"]+)"?/);
+    const filename = match ? match[1] : currentTool.out;
+    const info = res.headers.get("X-Info") || "Done!";
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+
+    statusBox.textContent = `Success: ${info}`;
+    statusBox.className = "status ok";
+  } catch (err) {
+    statusBox.textContent = err.message;
+    statusBox.className = "status err";
+  } finally {
+    runBtn.disabled = false; document.getElementById("progWrap")?.classList.remove("show");
+    runBtn.textContent = "Process & Download";
+  }
+};
+
+renderTabs();
+selectTool(TOOLS[0]);
+
+const themeBtn = document.getElementById("themeBtn");
+function applyTheme(m) {
+  document.body.classList.toggle("light", m === "light");
+  if (themeBtn) themeBtn.textContent = m === "light" ? "🌙 Dark" : "☀ Light";
+  localStorage.setItem("pdfstudio_theme", m);
+}
+applyTheme(localStorage.getItem("pdfstudio_theme") || "dark");
+if (themeBtn) themeBtn.onclick = () => applyTheme(document.body.classList.contains("light") ? "dark" : "light");
+
+const toolSearch = document.getElementById("toolSearch");
+if (toolSearch) {
+  toolSearch.oninput = () => {
+    if (toolSearch.value.trim() && activeCat !== "all") { activeCat = "all"; renderTabs(); }
+    renderGrid();
+  };
+}
+
+</script>
+</body>
+</html>
