@@ -166,28 +166,91 @@ async def compress_pdf(
         orig_size = in_path.stat().st_size
         out_path = work / "compressed.pdf"
 
-        presets = {"low": "/printer", "medium": "/ebook", "high": "/screen"}
-        gs_bin = shutil.which("gs")
+        cfg_map = {
+            "low": {"preset": "/printer", "dpi": 200, "mono": 300, "qf": 0.50, "jq": 80},
+            "medium": {"preset": "/ebook", "dpi": 120, "mono": 200, "qf": 0.90, "jq": 60},
+            "high": {"preset": "/screen", "dpi": 85, "mono": 150, "qf": 1.40, "jq": 40},
+        }
+        cfg = cfg_map.get(level, cfg_map["medium"])
+        candidates = []
 
+        # Pass 1: Ghostscript with forced JPEG re-compression & downsampling
+        gs_bin = shutil.which("gs")
         if gs_bin:
+            gs_out = work / "gs_out.pdf"
+            distiller = (
+                f"<</ColorImageDict <</QFactor {cfg['qf']} /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2]>> "
+                f"/GrayImageDict <</QFactor {cfg['qf']} /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2]>>>> setdistillerparams"
+            )
             cmd = [
                 gs_bin,
                 "-sDEVICE=pdfwrite",
                 "-dCompatibilityLevel=1.4",
-                f"-dPDFSETTINGS={presets.get(level, '/ebook')}",
+                f"-dPDFSETTINGS={cfg['preset']}",
                 "-dNOPAUSE",
                 "-dQUIET",
                 "-dBATCH",
-                f"-sOutputFile={out_path}",
+                "-dDetectDuplicateImages=true",
+                "-dCompressFonts=true",
+                "-dSubsetFonts=true",
+                "-dPassThroughJPEGImages=false",
+                "-dDownsampleColorImages=true",
+                "-dDownsampleGrayImages=true",
+                "-dDownsampleMonoImages=true",
+                "-dColorImageDownsampleType=/Bicubic",
+                "-dGrayImageDownsampleType=/Bicubic",
+                "-dColorImageDownsampleThreshold=1.0",
+                "-dGrayImageDownsampleThreshold=1.0",
+                "-dMonoImageDownsampleThreshold=1.0",
+                f"-dColorImageResolution={cfg['dpi']}",
+                f"-dGrayImageResolution={cfg['dpi']}",
+                f"-dMonoImageResolution={cfg['mono']}",
+                "-dAutoFilterColorImages=false",
+                "-dAutoFilterGrayImages=false",
+                "-dColorImageFilter=/DCTEncode",
+                "-dGrayImageFilter=/DCTEncode",
+                f"-sOutputFile={gs_out}",
+                "-c",
+                distiller,
+                "-f",
                 str(in_path),
             ]
-            subprocess.run(cmd, check=True)
-        else:
-            with fitz.open(in_path) as doc:
-                doc.save(out_path, garbage=4, deflate=True, clean=True)
+            res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if res.returncode == 0 and gs_out.exists() and gs_out.stat().st_size > 0:
+                candidates.append(gs_out)
 
-        if not out_path.exists() or out_path.stat().st_size >= orig_size:
-            shutil.copyfile(in_path, out_path)
+        # Pass 2: PyMuPDF image rewrite backup (if GS missing or saved < 20%)
+        best_so_far = min((c.stat().st_size for c in candidates), default=orig_size)
+        if not candidates or best_so_far > orig_size * 0.80:
+            fitz_out = work / "fitz_out.pdf"
+            try:
+                with fitz.open(in_path) as doc:
+                    if hasattr(doc, "rewrite_images"):
+                        doc.rewrite_images(
+                            dpi_threshold=cfg["dpi"],
+                            dpi_target=cfg["dpi"],
+                            quality=cfg["jq"],
+                            lossy=True,
+                            lossless=True,
+                            bitonal=False,
+                            color=True,
+                            gray=True,
+                        )
+                    doc.save(fitz_out, garbage=4, deflate=True, clean=True)
+                if fitz_out.exists() and fitz_out.stat().st_size > 0:
+                    candidates.append(fitz_out)
+            except Exception:
+                pass
+
+        best_path = in_path
+        best_size = orig_size
+        for cand in candidates:
+            sz = cand.stat().st_size
+            if 0 < sz < best_size:
+                best_path = cand
+                best_size = sz
+
+        shutil.copyfile(best_path, out_path)
 
         new_size = out_path.stat().st_size
         saved_pct = max(0, round((1 - (new_size / max(orig_size, 1))) * 100))
