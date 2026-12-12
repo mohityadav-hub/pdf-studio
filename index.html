@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PDF Studio — 19-in-1 Offline PDF Suite</title>
+  <title>PDF Studio — 22-in-1 Offline PDF Suite</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -160,7 +160,7 @@
 <div class="container">
   <header>
     <h1>PDF Studio</h1>
-    <div class="hdr-right"><span>19 Tools • 100% Private</span><button type="button" class="theme-btn" id="themeBtn">☀ Light</button></div>
+    <div class="hdr-right"><span>22 Tools • 100% Private</span><button type="button" class="theme-btn" id="themeBtn">☀ Light</button></div>
   </header>
 
   <div class="controls-bar"><div class="tabs" id="catTabs"></div><input type="text" id="toolSearch" class="search-box" placeholder="Search tools (OCR, Sign, Crop)..." /></div>
@@ -207,7 +207,7 @@
     <div class="prog-wrap" id="progWrap"><div class="prog-bar"></div></div>
     <div class="status" id="statusBox"></div>
   </div>
-  <footer><span>PDF Studio — 19-in-1 PDF Suite</span><span>Zero permanent storage • Files auto-deleted after download</span></footer>
+  <footer><span>PDF Studio — 22-in-1 PDF Suite</span><span>Zero permanent storage • Files auto-deleted after download</span></footer>
 </div>
 
 <script>
@@ -253,6 +253,22 @@ const TOOLS = [
   { id: "ocr", cat: "pro", title: "Offline OCR", desc: "Scan/Photo se Hindi+English text", endpoint: "/api/ocr", accept: ".pdf,image/*", multiple: false, out: "searchable.pdf", fields: [
     { name: "lang", label: "Language", type: "select", options: [["eng+hin", "English + Hindi (Mix)"], ["eng", "Sirf English"], ["hin", "Sirf Hindi (हिन्दी)"]] },
     { name: "output_type", label: "Output Mode", type: "select", options: [["pdf", "Searchable PDF (Copyable text layer)"], ["txt", "Extracted Text File (.txt)"]] }
+  ]},
+  { id: "id-card-a4", cat: "convert", title: "ID Card A4 Sheet", desc: "Front & Back ID photo ko print-ready A4 PDF banayein", endpoint: "/api/id-card-a4", accept: ".png,.jpg,.jpeg,.webp,.pdf", multiple: true, out: "id-card-a4.pdf", fields: [
+    { name: "layout", label: "Sheet Layout", type: "select", options: [["vertical", "Top & Bottom (Standard A4)"], ["side-by-side", "Left & Right (Side by Side)"], ["4-copies", "4 Copies Grid (2×2)"]] },
+    { name: "card_size", label: "Card Size", type: "select", options: [["standard", "Standard ID (85.6 × 54 mm)"], ["large", "Large / Easy Read (105 × 66 mm)"]] },
+    { name: "border", label: "Cutting Guide Border", type: "select", options: [["dashed", "Haan (Dashed Border)"], ["none", "Nahi (Clean)"]] }
+  ]},
+  { id: "page-numbers", cat: "edit", title: "Page Numbers & Header", desc: "Automatic page numbering aur custom header/footer lagayein", endpoint: "/api/page-numbers", accept: ".pdf", multiple: false, out: "numbered.pdf", fields: [
+    { name: "position", label: "Number Position", type: "select", options: [["bottom-center", "Bottom Center"], ["bottom-right", "Bottom Right"], ["bottom-left", "Bottom Left"], ["top-center", "Top Center"], ["top-right", "Top Right"], ["top-left", "Top Left"]] },
+    { name: "format_style", label: "Number Format", type: "select", options: [["page_of", "Page 1 of 10"], ["slash", "1 / 10"], ["number_only", "1, 2, 3..."]] },
+    { name: "header_text", label: "Header / Footer Text (Optional)", type: "text", placeholder: "e.g. Study Notes · 2026" },
+    { name: "start_num", label: "Start Number", type: "text", placeholder: "1" },
+    { name: "skip_first", label: "Page 1 (Cover) Chhod Dein?", type: "select", options: [["no", "Nahi (Sab par lagayein)"], ["yes", "Haan (Page 1 skip karein)"]] }
+  ]},
+  { id: "grayscale", cat: "edit", title: "Black & White (Print Saver)", desc: "Colored PDF ko crisp B&W / Xerox style mein badlein", endpoint: "/api/grayscale", accept: ".pdf", multiple: false, out: "black-and-white.pdf", fields: [
+    { name: "mode", label: "Print Mode", type: "select", options: [["high_contrast", "High Contrast B&W (Notes / Xerox Best)"], ["grayscale", "Smooth Grayscale (Photos / Diagrams)"]] },
+    { name: "dpi", label: "Quality (DPI)", type: "select", options: [["150", "Balanced (150 DPI)"], ["200", "Sharp Print (200 DPI)"], ["100", "Ultra Light (100 DPI)"]] }
   ]},
   { id: "sign", cat: "edit", title: "Sign PDF", desc: "Signature draw ya upload karke lagayein", endpoint: "/api/sign", accept: ".pdf", multiple: false, out: "signed.pdf", fields: [
     { name: "page_mode", label: "Kis Page Par Lagayein?", type: "select", options: [["last", "Last Page par"], ["first", "First Page par"], ["all", "Saare Pages par"], ["custom", "Specific Pages (neeche likhein)"]] },

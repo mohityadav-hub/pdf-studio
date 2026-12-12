@@ -718,3 +718,6 @@ app.include_router(pro_router)
 
 from security import setup_production
 setup_production(app)
+
+from v2_tools import router as v2_router
+app.include_router(v2_router)
