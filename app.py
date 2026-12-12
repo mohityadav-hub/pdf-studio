@@ -721,3 +721,6 @@ setup_production(app)
 
 from v2_tools import router as v2_router
 app.include_router(v2_router)
+
+from v2_tools import HeavyJobGuardMiddleware
+app.add_middleware(HeavyJobGuardMiddleware)

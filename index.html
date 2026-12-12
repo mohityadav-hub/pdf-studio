@@ -191,6 +191,20 @@
       font-size: 16px; cursor: pointer; padding: 0 4px;
     }
   </style>
+  <style id="v2-pin-style">
+    .v2-pin-btn {
+      position: absolute; top: 8px; right: 8px; z-index: 3;
+      width: 28px; height: 28px; border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(148, 163, 184, 0.14); color: #94a3b8;
+      font-size: 15px; line-height: 1; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }
+    .v2-pin-btn:hover { transform: scale(1.12); color: #f59e0b; border-color: rgba(245, 158, 11, 0.55); }
+    .v2-pin-btn.active { background: rgba(245, 158, 11, 0.18); color: #f59e0b; border-color: rgba(245, 158, 11, 0.6); }
+    .v2-pinned { border-color: rgba(245, 158, 11, 0.55) !important; }
+  </style>
 </head>
 <body>
 <div class="container">
@@ -787,6 +801,89 @@ if (toolSearch) {
     }
     return res;
   };
+})();
+</script>
+<script id="v2-pin-script">
+(() => {
+  if (typeof TOOLS === "undefined" || typeof renderGrid !== "function") return;
+  const KEY = "pdfstudio_pinned_tools";
+  const loadPins = () => {
+    try { return new Set(JSON.parse(localStorage.getItem(KEY) || "[]")); }
+    catch { return new Set(); }
+  };
+  const savePins = (s) => {
+    try { localStorage.setItem(KEY, JSON.stringify([...s])); } catch {}
+  };
+
+  TOOLS.forEach((t, i) => { if (t._origIdx === undefined) t._origIdx = i; });
+  let gridEl = null;
+
+  const detectGrid = () => {
+    if (gridEl) return gridEl;
+    const titles = new Set(TOOLS.map((t) => t.title));
+    for (const el of document.querySelectorAll("h2, h3, h4, strong, div, span")) {
+      if (el.childElementCount === 0 && titles.has(el.textContent.trim())) {
+        let cur = el.parentElement;
+        while (cur && cur !== document.body) {
+          if (cur.parentElement && cur.parentElement.children.length >= 10) {
+            gridEl = cur.parentElement;
+            return gridEl;
+          }
+          cur = cur.parentElement;
+        }
+      }
+    }
+    return null;
+  };
+
+  const origRenderGrid = renderGrid;
+  renderGrid = function () {
+    const pins = loadPins();
+    TOOLS.sort((a, b) => {
+      const pa = pins.has(a.id) ? 0 : 1;
+      const pb = pins.has(b.id) ? 0 : 1;
+      return pa !== pb ? pa - pb : a._origIdx - b._origIdx;
+    });
+    origRenderGrid();
+
+    const grid = detectGrid();
+    if (!grid) return;
+    const titleToTool = new Map(TOOLS.map((t) => [t.title, t]));
+
+    Array.from(grid.children).forEach((card) => {
+      if (card.querySelector(".v2-pin-btn")) return;
+      let matched = null;
+      for (const el of card.querySelectorAll("*")) {
+        if (el.childElementCount === 0 && titleToTool.has(el.textContent.trim())) {
+          matched = titleToTool.get(el.textContent.trim());
+          break;
+        }
+      }
+      if (!matched) return;
+
+      if (getComputedStyle(card).position === "static") card.style.position = "relative";
+      const isPinned = pins.has(matched.id);
+      if (isPinned) card.classList.add("v2-pinned");
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "v2-pin-btn" + (isPinned ? " active" : "");
+      btn.textContent = isPinned ? "★" : "☆";
+      btn.title = isPinned ? "Unpin tool" : "Pin tool to top";
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const curPins = loadPins();
+        if (curPins.has(matched.id)) curPins.delete(matched.id);
+        else curPins.add(matched.id);
+        savePins(curPins);
+        renderGrid();
+      });
+      card.appendChild(btn);
+    });
+  };
+
+  renderGrid();
 })();
 </script>
 </body>

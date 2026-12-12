@@ -296,3 +296,65 @@ def pwa_sw():
         "});\n"
     )
     return Response(content=js, media_type="application/javascript")
+
+
+import asyncio
+import gc
+import os
+
+HEAVY_PATHS = {
+    "/api/ocr",
+    "/api/office-to-pdf",
+    "/api/pdf-to-word",
+    "/api/pdf-to-img",
+    "/api/grayscale",
+}
+MAX_HEAVY_MB = int(os.getenv("MAX_HEAVY_MB", "15"))
+MAX_HEAVY_BYTES = MAX_HEAVY_MB * 1024 * 1024
+
+
+class HeavyJobGuardMiddleware:
+    def __init__(self, app):
+        self.app = app
+        self.sem = asyncio.Semaphore(1)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        method = scope.get("method", "")
+        if method != "POST" or path not in HEAVY_PATHS:
+            await self.app(scope, receive, send)
+            return
+
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        cl = headers.get(b"content-length")
+        if cl:
+            try:
+                if int(cl.decode("latin1")) > MAX_HEAVY_BYTES:
+                    resp = JSONResponse(
+                        {"detail": f"Heavy tool ke liye max limit {MAX_HEAVY_MB} MB hai (server RAM safety). Pehle Compress PDF try karein."},
+                        status_code=413,
+                    )
+                    await resp(scope, receive, send)
+                    return
+            except ValueError:
+                pass
+
+        try:
+            await asyncio.wait_for(self.sem.acquire(), timeout=2.5)
+        except asyncio.TimeoutError:
+            resp = JSONResponse(
+                {"detail": "Server abhi ek heavy task (OCR/Convert) kar raha hai. 10-15 second baad dobara try karein."},
+                status_code=503,
+            )
+            await resp(scope, receive, send)
+            return
+
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            self.sem.release()
+            gc.collect()
