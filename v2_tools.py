@@ -859,3 +859,167 @@ class StagedUploadMiddleware:
             return await receive()
 
         await self.app(new_scope, staged_receive, send)
+
+
+import base64 as _b64
+import json as _json2
+import shutil as _shutil2
+import tempfile as _tempfile2
+from pathlib import Path as _Path2
+import fitz as _fitz2
+from fastapi import BackgroundTasks as _BgTasks, HTTPException as _HTTPExc, Request as _Req
+from fastapi.responses import FileResponse as _FileResp, JSONResponse as _JSONResp
+
+
+async def _read_single_upload(form):
+    up = form.get("file")
+    if up is None or not hasattr(up, "read"):
+        for _, v in form.multi_items():
+            if hasattr(v, "read") and hasattr(v, "filename"):
+                up = v
+                break
+    if up is None or not hasattr(up, "read"):
+        raise _HTTPExc(status_code=400, detail="Koi PDF file upload nahi hui.")
+    return await up.read()
+
+
+@router.post("/api/inspect")
+async def inspect_pdf(request: _Req):
+    form = await request.form()
+    data = await _read_single_upload(form)
+    want_thumbs = str(form.get("thumbs") or "false").lower() == "true"
+
+    try:
+        doc = _fitz2.open(stream=data, filetype="pdf")
+    except Exception as e:
+        raise _HTTPExc(status_code=400, detail=f"PDF open nahi hui: {e}")
+
+    try:
+        meta = doc.metadata or {}
+        clean_meta = {
+            "title": meta.get("title") or "",
+            "author": meta.get("author") or "",
+            "subject": meta.get("subject") or "",
+            "keywords": meta.get("keywords") or "",
+        }
+        pages = []
+        if want_thumbs:
+            for i, pg in enumerate(doc):
+                scale = min(0.35, 180.0 / max(pg.rect.width, 1.0))
+                pix = pg.get_pixmap(matrix=_fitz2.Matrix(scale, scale), alpha=False)
+                jpg = pix.tobytes("jpeg", jpg_quality=65)
+                b64 = _b64.b64encode(jpg).decode("ascii")
+                pages.append({"index": i, "thumb": f"data:image/jpeg;base64,{b64}"})
+                del pix
+        return _JSONResp({"total": len(doc), "metadata": clean_meta, "pages": pages})
+    finally:
+        doc.close()
+
+
+@router.post("/api/visual-organize")
+async def visual_organize_pdf(request: _Req, bg: _BgTasks):
+    form = await request.form()
+    data = await _read_single_upload(form)
+    plan_raw = form.get("plan")
+    if not plan_raw:
+        raise _HTTPExc(status_code=400, detail="Page plan missing hai.")
+    try:
+        plan = _json2.loads(str(plan_raw))
+        if not isinstance(plan, list) or not plan:
+            raise ValueError("Empty plan")
+    except Exception:
+        raise _HTTPExc(status_code=400, detail="Invalid page plan.")
+
+    work = _Path2(_tempfile2.mkdtemp(prefix="pdfstudio_vorg_"))
+    out_path = work / "visual_organized.pdf"
+    try:
+        with _fitz2.open(stream=data, filetype="pdf") as src:
+            out = _fitz2.open()
+            try:
+                for item in plan:
+                    idx = int(item.get("page", -1))
+                    rot = int(item.get("rotate", 0)) % 360
+                    if 0 <= idx < len(src):
+                        out.insert_pdf(src, from_page=idx, to_page=idx)
+                        if rot:
+                            pg = out[-1]
+                            pg.set_rotation((pg.rotation + rot) % 360)
+                if len(out) == 0:
+                    raise _HTTPExc(status_code=400, detail="Kam se kam ek page rakhna zaroori hai.")
+                out.save(out_path, garbage=4, deflate=True)
+            finally:
+                out.close()
+        bg.add_task(_shutil2.rmtree, work, True)
+        return _FileResp(out_path, filename="visual_organized.pdf", media_type="application/pdf")
+    except _HTTPExc:
+        _shutil2.rmtree(work, ignore_errors=True)
+        raise
+    except Exception as e:
+        _shutil2.rmtree(work, ignore_errors=True)
+        raise _HTTPExc(status_code=400, detail=f"Visual organize error: {e}")
+
+
+@router.post("/api/layout")
+async def layout_pdf(request: _Req, bg: _BgTasks):
+    form = await request.form()
+    data = await _read_single_upload(form)
+    mode = str(form.get("layout_mode") or "a4").strip().lower()
+
+    work = _Path2(_tempfile2.mkdtemp(prefix="pdfstudio_layout_"))
+    out_path = work / f"layout_{mode}.pdf"
+    try:
+        with _fitz2.open(stream=data, filetype="pdf") as src:
+            out = _fitz2.open()
+            try:
+                if mode == "grayscale":
+                    for pg in src:
+                        pix = pg.get_pixmap(dpi=150, colorspace=_fitz2.csGRAY, alpha=False)
+                        jpg = pix.tobytes("jpeg", jpg_quality=80)
+                        npg = out.new_page(width=pg.rect.width, height=pg.rect.height)
+                        npg.insert_image(npg.rect, stream=jpg)
+                        del pix
+                elif mode == "2up":
+                    w, h = 842.0, 595.0  # A4 Landscape
+                    m, g = 18.0, 14.0
+                    cw = (w - 2 * m - g) / 2.0
+                    slots = [
+                        _fitz2.Rect(m, m, m + cw, h - m),
+                        _fitz2.Rect(m + cw + g, m, w - m, h - m),
+                    ]
+                    for i in range(0, len(src), 2):
+                        npg = out.new_page(width=w, height=h)
+                        for j in range(2):
+                            if i + j < len(src):
+                                npg.show_pdf_page(slots[j], src, i + j, keep_proportion=True)
+                elif mode == "4up":
+                    w, h = 595.0, 842.0  # A4 Portrait
+                    m, g = 18.0, 14.0
+                    cw = (w - 2 * m - g) / 2.0
+                    ch = (h - 2 * m - g) / 2.0
+                    slots = [
+                        _fitz2.Rect(m, m, m + cw, m + ch),
+                        _fitz2.Rect(m + cw + g, m, w - m, m + ch),
+                        _fitz2.Rect(m, m + ch + g, m + cw, h - m),
+                        _fitz2.Rect(m + cw + g, m + ch + g, w - m, h - m),
+                    ]
+                    for i in range(0, len(src), 4):
+                        npg = out.new_page(width=w, height=h)
+                        for j in range(4):
+                            if i + j < len(src):
+                                npg.show_pdf_page(slots[j], src, i + j, keep_proportion=True)
+                else:
+                    # Standard A4 Fit (keeps portrait/landscape orientation)
+                    m = 18.0
+                    for i, pg in enumerate(src):
+                        is_land = pg.rect.width > pg.rect.height
+                        w, h = (842.0, 595.0) if is_land else (595.0, 842.0)
+                        npg = out.new_page(width=w, height=h)
+                        npg.show_pdf_page(_fitz2.Rect(m, m, w - m, h - m), src, i, keep_proportion=True)
+                out.save(out_path, garbage=4, deflate=True)
+            finally:
+                out.close()
+        bg.add_task(_shutil2.rmtree, work, True)
+        return _FileResp(out_path, filename=f"layout_{mode}.pdf", media_type="application/pdf")
+    except Exception as e:
+        _shutil2.rmtree(work, ignore_errors=True)
+        raise _HTTPExc(status_code=400, detail=f"Layout error: {e}")

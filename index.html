@@ -433,7 +433,7 @@
 
 <script>
 const CATEGORIES = [
-  { id: "all", label: "All (19)" },
+  { id: "all", label: "All (23)" },
   { id: "organize", label: "Organize" },
   { id: "convert", label: "Convert" },
   { id: "edit", label: "Edit & Security" },
@@ -970,6 +970,8 @@ if (toolSearch) {
     runNode ? kids.indexOf(runNode) : startIdx,
     statusNode ? kids.indexOf(statusNode) : startIdx
   );
+  const vBoxEl = document.getElementById("visualBox");
+  if (vBoxEl && vBoxEl.parentElement === parent) step2Body.appendChild(vBoxEl);
   for (let i = startIdx; i <= endIdx; i++) {
     step2Body.appendChild(kids[i]);
   }
