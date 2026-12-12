@@ -215,3 +215,84 @@ async def grayscale_pdf(request: Request, bg: BackgroundTasks):
     out_doc.save(out_path, garbage=4, deflate=True)
     out_doc.close()
     return FileResponse(out_path, media_type="application/pdf", filename="black-and-white.pdf")
+
+
+from fastapi.responses import JSONResponse, Response
+
+_ICON_CACHE = {}
+
+
+def _render_icon_png(size: int) -> bytes:
+    if size in _ICON_CACHE:
+        return _ICON_CACHE[size]
+    doc = fitz.open()
+    page = doc.new_page(width=size, height=size)
+    page.draw_rect(fitz.Rect(0, 0, size, size), color=None, fill=(0.145, 0.388, 0.922))
+    m = size * 0.20
+    page.draw_rect(fitz.Rect(m, size * 0.14, size - m, size * 0.86), color=None, fill=(1, 1, 1))
+    ribbon = fitz.Rect(m - size * 0.04, size * 0.48, size - m + size * 0.04, size * 0.72)
+    page.draw_rect(ribbon, color=None, fill=(0.937, 0.267, 0.267))
+    page.insert_textbox(
+        fitz.Rect(ribbon.x0, ribbon.y0 + size * 0.03, ribbon.x1, ribbon.y1),
+        "PDF",
+        fontsize=size * 0.18,
+        fontname="hebo",
+        color=(1, 1, 1),
+        align=1,
+    )
+    for idx, frac in enumerate((0.26, 0.34)):
+        y = size * frac
+        page.draw_line(
+            fitz.Point(m + size * 0.08, y),
+            fitz.Point(size - m - size * (0.08 if idx == 0 else 0.18), y),
+            color=(0.78, 0.83, 0.94),
+            width=max(2.0, size * 0.03),
+        )
+    pix = page.get_pixmap(dpi=72, alpha=False)
+    data = pix.tobytes("png")
+    doc.close()
+    _ICON_CACHE[size] = data
+    return data
+
+
+@router.get("/icon-192.png")
+def icon_192():
+    return Response(content=_render_icon_png(192), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/icon-512.png")
+def icon_512():
+    return Response(content=_render_icon_png(512), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/manifest.json")
+def pwa_manifest():
+    return JSONResponse(
+        {
+            "name": "PDF Studio — 22-in-1 Private PDF Suite",
+            "short_name": "PDF Studio",
+            "description": "Fast, privacy-first 22-in-1 PDF web app.",
+            "start_url": "/",
+            "display": "standalone",
+            "background_color": "#0f172a",
+            "theme_color": "#2563eb",
+            "icons": [
+                {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+                {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+            ],
+        },
+        media_type="application/manifest+json",
+    )
+
+
+@router.get("/sw.js")
+def pwa_sw():
+    js = (
+        "self.addEventListener('install', () => self.skipWaiting());\n"
+        "self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));\n"
+        "self.addEventListener('fetch', (e) => {\n"
+        "  if (e.request.method !== 'GET' || e.request.url.includes('/api/')) return;\n"
+        "  e.respondWith(fetch(e.request));\n"
+        "});\n"
+    )
+    return Response(content=js, media_type="application/javascript")
