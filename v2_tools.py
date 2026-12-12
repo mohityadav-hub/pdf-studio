@@ -358,3 +358,274 @@ class HeavyJobGuardMiddleware:
         finally:
             self.sem.release()
             gc.collect()
+
+
+import base64
+import json as _json
+import os as _os
+
+
+def _hex_to_rgb(h: str):
+    h = (h or "#111111").strip().lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    if len(h) != 6:
+        return (0.07, 0.07, 0.07)
+    try:
+        return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    except ValueError:
+        return (0.07, 0.07, 0.07)
+
+
+def _int_to_hex(c) -> str:
+    try:
+        ci = int(c) & 0xFFFFFF
+        return f"#{(ci >> 16) & 255:02x}{(ci >> 8) & 255:02x}{ci & 255:02x}"
+    except Exception:
+        return "#111111"
+
+
+def _find_unicode_font(text: str):
+    has_deva = any("\u0900" <= ch <= "\u097f" for ch in text)
+    candidates = []
+    if has_deva:
+        candidates += [
+            "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+            "/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf",
+            "/usr/share/fonts/TTF/NotoSansDevanagari-Regular.ttf",
+            "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
+            "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+        ]
+    candidates += [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+    ]
+    for fpath in candidates:
+        if _os.path.isfile(fpath):
+            return fpath
+    return None
+
+
+def _insert_styled_text(page, x: float, y: float, text: str, size: float, rgb, bold: bool = False):
+    lines = text.splitlines() or [text]
+    fpath = None if text.isascii() else _find_unicode_font(text)
+    for idx, line in enumerate(lines):
+        pt = fitz.Point(x, y + idx * size * 1.25)
+        if line.isascii() or not fpath:
+            fname = "hebo" if bold else "helv"
+            page.insert_text(pt, line, fontsize=size, fontname=fname, color=rgb)
+        else:
+            page.insert_text(pt, line, fontsize=size, fontname="v2uni", fontfile=fpath, color=rgb)
+
+
+def _safe_apply_redactions(page):
+    img_none = getattr(fitz, "PDF_REDACT_IMAGE_NONE", 0)
+    gfx_none = getattr(fitz, "PDF_REDACT_LINE_ART_NONE", 0)
+    try:
+        page.apply_redactions(images=img_none, graphics=gfx_none)
+    except TypeError:
+        try:
+            page.apply_redactions(images=img_none)
+        except TypeError:
+            page.apply_redactions()
+
+
+@router.post("/api/edit-text/extract")
+async def edit_text_extract(request: Request):
+    form = await request.form()
+    uploads = _get_uploads(form)
+    if not uploads:
+        raise HTTPException(400, "Koi PDF file upload karein.")
+
+    raw = await uploads[0].read()
+    try:
+        req_page = int(str(form.get("page", "0")).strip() or "0")
+    except ValueError:
+        req_page = 0
+
+    try:
+        doc = fitz.open(stream=raw, filetype="pdf")
+    except Exception:
+        raise HTTPException(400, "Valid PDF file upload karein.")
+
+    total = len(doc)
+    if total == 0:
+        doc.close()
+        raise HTTPException(400, "PDF khaali hai.")
+
+    pno = max(0, min(total - 1, req_page))
+    page = doc[pno]
+    ox_page, oy_page = page.rect.x0, page.rect.y0
+    pw, ph = page.rect.width, page.rect.height
+
+    pix = page.get_pixmap(dpi=130, alpha=False)
+    img_b64 = base64.b64encode(pix.tobytes("png")).decode("ascii")
+
+    blocks = []
+    data = page.get_text("dict")
+    lid = 0
+    for b in data.get("blocks", []):
+        if b.get("type") != 0:
+            continue
+        for line in b.get("lines", []):
+            spans = [s for s in line.get("spans", []) if s.get("text", "").strip()]
+            if not spans:
+                continue
+            full_text = "".join(s.get("text", "") for s in line.get("spans", [])).strip()
+            if not full_text:
+                continue
+            dom = max(spans, key=lambda s: len(s.get("text", "")))
+            x0, y0, x1, y1 = line["bbox"]
+            orig = spans[0].get("origin", (x0, y1 - dom.get("size", 11) * 0.22))
+            font_name = str(dom.get("font", "")).lower()
+            flags = int(dom.get("flags", 0))
+            blocks.append({
+                "id": f"p{pno}_l{lid}",
+                "text": full_text,
+                "bbox": [
+                    round(x0 - ox_page, 2),
+                    round(y0 - oy_page, 2),
+                    round(x1 - ox_page, 2),
+                    round(y1 - oy_page, 2),
+                ],
+                "origin": [round(orig[0] - ox_page, 2), round(orig[1] - oy_page, 2)],
+                "size": round(float(dom.get("size", 11.0)), 1),
+                "color": _int_to_hex(dom.get("color", 0)),
+                "bold": ("bold" in font_name) or bool(flags & 16),
+            })
+            lid += 1
+
+    doc.close()
+    return JSONResponse({
+        "page": pno,
+        "page_count": total,
+        "width": round(pw, 2),
+        "height": round(ph, 2),
+        "image": f"data:image/png;base64,{img_b64}",
+        "blocks": blocks,
+    })
+
+
+@router.post("/api/edit-text/apply")
+async def edit_text_apply(request: Request, bg: BackgroundTasks):
+    form = await request.form()
+    uploads = _get_uploads(form)
+    if not uploads:
+        raise HTTPException(400, "Koi PDF file upload karein.")
+
+    raw = await uploads[0].read()
+    find_text = str(form.get("find_text", "")).strip()
+    replace_text = str(form.get("replace_text", ""))
+    raw_edits = str(form.get("edits_json", "[]")).strip() or "[]"
+    try:
+        edits = _json.loads(raw_edits)
+        if not isinstance(edits, list):
+            edits = []
+    except Exception:
+        edits = []
+
+    if not edits and not find_text:
+        raise HTTPException(400, "Kam se kam 1 text edit karein, naya text jodein, ya Find & Replace bharein.")
+
+    try:
+        doc = fitz.open(stream=raw, filetype="pdf")
+    except Exception:
+        raise HTTPException(400, "Valid PDF file upload karein.")
+
+    by_page = {}
+    for ed in edits:
+        if not isinstance(ed, dict):
+            continue
+        pno = int(ed.get("page", 0))
+        if 0 <= pno < len(doc):
+            by_page.setdefault(pno, []).append(ed)
+
+    # 1. Visual edits (page by page: redact first, then draw text)
+    for pno, pedits in by_page.items():
+        page = doc[pno]
+        ox_p, oy_p = page.rect.x0, page.rect.y0
+        needs_redact = False
+
+        for ed in pedits:
+            kind = ed.get("type")
+            if kind == "replace" and ed.get("bbox"):
+                x0, y0, x1, y1 = [float(v) for v in ed["bbox"]]
+                pad = 0.5 if (y1 - y0) > 4 else 0.0
+                rect = fitz.Rect(x0 + ox_p, y0 + oy_p + pad, x1 + ox_p, y1 + oy_p - pad)
+                fill = (1, 1, 1) if ed.get("bg_white") else False
+                page.add_redact_annot(rect, fill=fill)
+                needs_redact = True
+            elif kind == "whiteout" and ed.get("bbox"):
+                x0, y0, x1, y1 = [float(v) for v in ed["bbox"]]
+                rect = fitz.Rect(x0 + ox_p, y0 + oy_p, x1 + ox_p, y1 + oy_p)
+                page.add_redact_annot(rect, fill=(1, 1, 1))
+                needs_redact = True
+
+        if needs_redact:
+            _safe_apply_redactions(page)
+
+        for ed in pedits:
+            kind = ed.get("type")
+            size = max(5.0, min(96.0, float(ed.get("size", 11.0))))
+            rgb = _hex_to_rgb(str(ed.get("color", "#111111")))
+            bold = bool(ed.get("bold", False))
+
+            if kind == "replace":
+                new_text = str(ed.get("new_text", ""))
+                if not new_text:
+                    continue
+                if ed.get("origin"):
+                    tx, ty = float(ed["origin"][0]) + ox_p, float(ed["origin"][1]) + oy_p
+                else:
+                    x0, y0, x1, y1 = [float(v) for v in ed["bbox"]]
+                    tx, ty = x0 + ox_p, y1 + oy_p - size * 0.22
+                _insert_styled_text(page, tx, ty, new_text, size, rgb, bold=bold)
+            elif kind == "add":
+                new_text = str(ed.get("text", "")).strip()
+                if not new_text:
+                    continue
+                tx = float(ed.get("x", 40)) + ox_p
+                ty = float(ed.get("y", 40)) + oy_p
+                if ed.get("bg_white"):
+                    approx_w = max(40.0, len(max(new_text.splitlines(), key=len)) * size * 0.58 + 8)
+                    approx_h = max(size * 1.3, len(new_text.splitlines()) * size * 1.25 + 4)
+                    page.draw_rect(fitz.Rect(tx - 2, ty - 2, tx + approx_w, ty + approx_h), color=None, fill=(1, 1, 1))
+                _insert_styled_text(page, tx, ty + size * 0.85, new_text, size, rgb, bold=bold)
+
+    # 2. Optional Global Find & Replace across all pages
+    if find_text:
+        for page in doc:
+            hits = page.search_for(find_text)
+            if not hits:
+                continue
+            styles = []
+            for r in hits:
+                sz, rgb, bold = 11.0, (0.07, 0.07, 0.07), False
+                orig = (r.x0, r.y1 - 2.2)
+                d = page.get_text("dict", clip=r)
+                for b in d.get("blocks", []):
+                    for ln in b.get("lines", []):
+                        for sp in ln.get("spans", []):
+                            if sp.get("text", "").strip():
+                                sz = float(sp.get("size", 11.0))
+                                rgb = _hex_to_rgb(_int_to_hex(sp.get("color", 0)))
+                                bold = ("bold" in str(sp.get("font", "")).lower()) or bool(int(sp.get("flags", 0)) & 16)
+                                o = sp.get("origin")
+                                orig = (r.x0, o[1] if o else r.y1 - sz * 0.22)
+                                break
+                styles.append((r, sz, rgb, bold, orig))
+                page.add_redact_annot(r, fill=False)
+
+            _safe_apply_redactions(page)
+            if replace_text:
+                for _, sz, rgb, bold, orig in styles:
+                    _insert_styled_text(page, orig[0], orig[1], replace_text, sz, rgb, bold=bold)
+
+    workdir = _make_workdir(bg)
+    out_path = workdir / "edited.pdf"
+    doc.save(out_path, garbage=4, deflate=True)
+    doc.close()
+    return FileResponse(out_path, media_type="application/pdf", filename="edited.pdf")

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PDF Studio — 22-in-1 Offline PDF Suite</title>
+  <title>PDF Studio — 23-in-1 Offline PDF Suite</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -205,12 +205,72 @@
     .v2-pin-btn.active { background: rgba(245, 158, 11, 0.18); color: #f59e0b; border-color: rgba(245, 158, 11, 0.6); }
     .v2-pinned { border-color: rgba(245, 158, 11, 0.55) !important; }
   </style>
+  <style id="v2-editor-style">
+    #v2EditWrap {
+      display: none; margin: 14px 0; padding: 12px; border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(148, 163, 184, 0.08);
+    }
+    .v2-ed-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      margin-bottom: 10px; justify-content: space-between;
+    }
+    .v2-ed-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .v2-ed-btn {
+      padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.35);
+      background: transparent; color: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .v2-ed-btn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+    .v2-ed-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .v2-ed-input-bar {
+      display: none; flex-wrap: wrap; align-items: center; gap: 8px;
+      padding: 10px; margin-bottom: 10px; border-radius: 10px;
+      background: rgba(37, 99, 235, 0.1); border: 1px solid rgba(37, 99, 235, 0.45);
+    }
+    .v2-ed-input-bar input[type="text"] {
+      flex: 1 1 220px; padding: 7px 10px; border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.5); font-size: 14px;
+    }
+    .v2-ed-input-bar input[type="number"] {
+      width: 64px; padding: 6px; border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.5); font-size: 13px;
+    }
+    .v2-ed-stage-outer {
+      max-height: 70vh; overflow: auto; border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.35); background: #cbd5e1;
+      text-align: center; padding: 10px;
+    }
+    #v2EdStage {
+      position: relative; display: inline-block; max-width: 100%;
+      background: #fff; box-shadow: 0 6px 22px rgba(0,0,0,0.18);
+      user-select: none; touch-action: none;
+    }
+    #v2EdStage img { display: block; width: 100%; max-width: 780px; height: auto; pointer-events: none; }
+    .v2-ed-box {
+      position: absolute; cursor: pointer; box-sizing: border-box;
+      border: 1px dashed rgba(37, 99, 235, 0.25); transition: background 0.12s, border-color 0.12s;
+    }
+    .v2-ed-box:hover { background: rgba(37, 99, 235, 0.14); border: 1px solid #2563eb; }
+    .v2-ed-box.edited {
+      background: rgba(255, 255, 255, 0.94); border: 1px solid #16a34a;
+      display: flex; align-items: center; overflow: visible; white-space: nowrap;
+      padding: 0 2px; line-height: 1;
+    }
+    .v2-ed-added {
+      position: absolute; cursor: default; white-space: pre; line-height: 1.15;
+      border: 1px dashed #2563eb; padding: 1px 3px; border-radius: 3px;
+    }
+    .v2-ed-whiteout {
+      position: absolute; background: #fff; border: 1px dashed #ef4444; box-sizing: border-box;
+    }
+    .v2-ed-hint { font-size: 12.5px; opacity: 0.8; margin-top: 8px; }
+  </style>
 </head>
 <body>
 <div class="container">
   <header>
     <h1>PDF Studio</h1>
-    <div class="hdr-right"><span>22 Tools • 100% Private</span><button type="button" class="theme-btn" id="themeBtn">☀ Light</button></div>
+    <div class="hdr-right"><span>23 Tools • 100% Private</span><button type="button" class="theme-btn" id="themeBtn">☀ Light</button></div>
   </header>
 
   <div class="controls-bar"><div class="tabs" id="catTabs"></div><input type="text" id="toolSearch" class="search-box" placeholder="Search tools (OCR, Sign, Crop)..." /></div>
@@ -257,7 +317,7 @@
     <div class="prog-wrap" id="progWrap"><div class="prog-bar"></div></div>
     <div class="status" id="statusBox"></div>
   </div>
-  <footer><span>PDF Studio — 22-in-1 PDF Suite</span><span>Zero permanent storage • Files auto-deleted after download</span></footer>
+  <footer><span>PDF Studio — 23-in-1 PDF Suite</span><span>Zero permanent storage • Files auto-deleted after download</span></footer>
 </div>
 
 <script>
@@ -303,6 +363,10 @@ const TOOLS = [
   { id: "ocr", cat: "pro", title: "Offline OCR", desc: "Scan/Photo se Hindi+English text", endpoint: "/api/ocr", accept: ".pdf,image/*", multiple: false, out: "searchable.pdf", fields: [
     { name: "lang", label: "Language", type: "select", options: [["eng+hin", "English + Hindi (Mix)"], ["eng", "Sirf English"], ["hin", "Sirf Hindi (हिन्दी)"]] },
     { name: "output_type", label: "Output Mode", type: "select", options: [["pdf", "Searchable PDF (Copyable text layer)"], ["txt", "Extracted Text File (.txt)"]] }
+  ]},
+  { id: "edit-text", cat: "edit", title: "Edit PDF Text", desc: "Word mein badle bina PDF ke andar seedha text edit karein", endpoint: "/api/edit-text/apply", accept: ".pdf", multiple: false, out: "edited.pdf", fields: [
+    { name: "find_text", label: "Global Find (Pure PDF mein ek saath dhoondhein - Optional)", type: "text", placeholder: "Purana shabd / number..." },
+    { name: "replace_text", label: "Global Replace With (Optional)", type: "text", placeholder: "Naya shabd / number..." }
   ]},
   { id: "id-card-a4", cat: "convert", title: "ID Card A4 Sheet", desc: "Front & Back ID photo ko print-ready A4 PDF banayein", endpoint: "/api/id-card-a4", accept: ".png,.jpg,.jpeg,.webp,.pdf", multiple: true, out: "id-card-a4.pdf", fields: [
     { name: "layout", label: "Sheet Layout", type: "select", options: [["vertical", "Top & Bottom (Standard A4)"], ["side-by-side", "Left & Right (Side by Side)"], ["4-copies", "4 Copies Grid (2×2)"]] },
@@ -726,7 +790,7 @@ if (toolSearch) {
 <footer class="v2-footer">
   <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
     <span class="v2-badge">🔒 100% Private</span>
-    <span>Files auto-deleted right after download · 22-in-1 PDF Studio</span>
+    <span>Files auto-deleted right after download · 23-in-1 PDF Studio</span>
   </div>
   <button id="v2InstallBtn" class="v2-install-btn" type="button">📲 Install App</button>
 </footer>
@@ -772,7 +836,7 @@ if (toolSearch) {
   const origFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : (input && input.url) || "";
-    const isToolApi = url.includes("/api/") && !url.includes("/api/inspect");
+    const isToolApi = url.includes("/api/") && !url.includes("/api/inspect") && !url.includes("/api/edit-text/extract");
     let inBytes = 0;
     if (isToolApi && init && init.body instanceof FormData) {
       for (const val of init.body.values()) {
@@ -884,6 +948,369 @@ if (toolSearch) {
   };
 
   renderGrid();
+})();
+</script>
+<script id="v2-editor-script">
+(() => {
+  if (typeof extraFields === "undefined" || !extraFields) return;
+
+  const wrap = document.createElement("div");
+  wrap.id = "v2EditWrap";
+  wrap.innerHTML = `
+    <div class="v2-ed-bar">
+      <div class="v2-ed-group">
+        <button type="button" class="v2-ed-btn" id="v2EdPrev">◀ Prev</button>
+        <span id="v2EdPageLbl" style="font-size:13px;font-weight:600;">Page 1 / 1</span>
+        <button type="button" class="v2-ed-btn" id="v2EdNext">Next ▶</button>
+      </div>
+      <div class="v2-ed-group">
+        <button type="button" class="v2-ed-btn active" data-edmode="edit">✏️ Edit Text</button>
+        <button type="button" class="v2-ed-btn" data-edmode="add">➕ Add Text</button>
+        <button type="button" class="v2-ed-btn" data-edmode="whiteout">⬜ Whiteout</button>
+      </div>
+      <div class="v2-ed-group">
+        <span id="v2EdCount" style="font-size:12.5px;font-weight:600;color:#16a34a;">Edits: 0</span>
+        <button type="button" class="v2-ed-btn" id="v2EdUndo" disabled>↩ Undo</button>
+        <button type="button" class="v2-ed-btn" id="v2EdClear" disabled>Clear</button>
+      </div>
+    </div>
+    <div id="v2EdInputBar" class="v2-ed-input-bar">
+      <input type="text" id="v2EdText" placeholder="Yahan naya text likhein..." />
+      <label style="font-size:12px;">Size <input type="number" id="v2EdSize" value="11" min="6" max="72" step="0.5" /></label>
+      <input type="color" id="v2EdColor" value="#111111" title="Text Color" style="width:32px;height:30px;border:none;cursor:pointer;" />
+      <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="v2EdBold" /> Bold</label>
+      <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;" title="Scanned PDF ke liye white background"><input type="checkbox" id="v2EdBg" /> White BG</label>
+      <button type="button" class="v2-ed-btn active" id="v2EdSave">✓ Apply</button>
+      <button type="button" class="v2-ed-btn" id="v2EdDel" style="color:#dc2626;border-color:#dc2626;">🗑 Delete</button>
+      <button type="button" class="v2-ed-btn" id="v2EdCancel">✕</button>
+    </div>
+    <div class="v2-ed-stage-outer" id="v2EdOuter">
+      <div id="v2EdPlaceholder" style="padding:28px 12px;font-size:14px;color:#334155;">
+        Upar koi PDF file select karein — page yahin khul jayega aur kisi bhi text par click karke seedha badal payenge.
+      </div>
+      <div id="v2EdStage" style="display:none;">
+        <img id="v2EdImg" alt="PDF Page Preview" />
+        <div id="v2EdOverlay" style="position:absolute;inset:0;"></div>
+      </div>
+    </div>
+    <div class="v2-ed-hint" id="v2EdHint">
+      💡 <b>Edit Text:</b> Kisi bhi line par click karein · <b>Add Text:</b> Khaali jagah par click karein · <b>Whiteout:</b> Drag karke purana text mitayein · Aakhir mein neeche main button dabakar download karein.
+    </div>
+  `;
+  extraFields.parentElement.insertBefore(wrap, extraFields);
+
+  const st = {
+    fileKey: "",
+    page: 0,
+    pageCount: 1,
+    width: 595,
+    height: 842,
+    blocks: [],
+    edits: [],
+    mode: "edit",
+    activeTarget: null,
+    dragStart: null,
+    dragBox: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const stage = $("v2EdStage");
+  const imgEl = $("v2EdImg");
+  const overlay = $("v2EdOverlay");
+  const inputBar = $("v2EdInputBar");
+
+  const updateControls = () => {
+    $("v2EdPageLbl").textContent = `Page ${st.page + 1} / ${st.pageCount}`;
+    $("v2EdPrev").disabled = st.page <= 0;
+    $("v2EdNext").disabled = st.page >= st.pageCount - 1;
+    $("v2EdCount").textContent = `Edits: ${st.edits.length}`;
+    $("v2EdUndo").disabled = st.edits.length === 0;
+    $("v2EdClear").disabled = st.edits.length === 0;
+    wrap.querySelectorAll("[data-edmode]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.edmode === st.mode);
+    });
+    stage.style.cursor = st.mode === "edit" ? "default" : "crosshair";
+  };
+
+  const closeEditorBar = () => {
+    st.activeTarget = null;
+    inputBar.style.display = "none";
+  };
+
+  const openEditorBar = (target) => {
+    st.activeTarget = target;
+    $("v2EdText").value = target.text || "";
+    $("v2EdSize").value = target.size || 11;
+    $("v2EdColor").value = target.color || "#111111";
+    $("v2EdBold").checked = !!target.bold;
+    $("v2EdBg").checked = !!target.bg_white;
+    $("v2EdDel").style.display = target.kind === "replace" ? "inline-block" : "none";
+    inputBar.style.display = "flex";
+    $("v2EdText").focus();
+    $("v2EdText").select();
+  };
+
+  const renderOverlay = () => {
+    overlay.innerHTML = "";
+    const scale = imgEl.clientWidth ? imgEl.clientWidth / st.width : 1;
+    const pageEdits = st.edits.filter((e) => e.page === st.page);
+    const replaceById = new Map();
+    pageEdits.forEach((e) => { if (e.type === "replace" && e.block_id) replaceById.set(e.block_id, e); });
+
+    // 1. Whiteouts
+    pageEdits.filter((e) => e.type === "whiteout").forEach((e) => {
+      const [x0, y0, x1, y1] = e.bbox;
+      const d = document.createElement("div");
+      d.className = "v2-ed-whiteout";
+      d.style.left = (x0 / st.width * 100) + "%";
+      d.style.top = (y0 / st.height * 100) + "%";
+      d.style.width = ((x1 - x0) / st.width * 100) + "%";
+      d.style.height = ((y1 - y0) / st.height * 100) + "%";
+      overlay.appendChild(d);
+    });
+
+    // 2. Detected text blocks
+    st.blocks.forEach((b) => {
+      const [x0, y0, x1, y1] = b.bbox;
+      const ed = replaceById.get(b.id);
+      const d = document.createElement("div");
+      d.className = "v2-ed-box" + (ed ? " edited" : "");
+      d.style.left = (x0 / st.width * 100) + "%";
+      d.style.top = (y0 / st.height * 100) + "%";
+      d.style.width = ((x1 - x0) / st.width * 100) + "%";
+      d.style.height = ((y1 - y0) / st.height * 100) + "%";
+      d.style.pointerEvents = st.mode === "edit" ? "auto" : "none";
+      d.title = ed ? "Edited — dobara click karke badlein" : `Edit: ${b.text}`;
+
+      if (ed) {
+        d.textContent = ed.new_text || "";
+        d.style.fontSize = Math.max(8, ed.size * scale) + "px";
+        d.style.color = ed.color || "#111111";
+        d.style.fontWeight = ed.bold ? "700" : "400";
+        if (!ed.new_text) d.style.background = "rgba(254, 226, 226, 0.85)";
+      }
+
+      d.addEventListener("click", (ev) => {
+        if (st.mode !== "edit") return;
+        ev.stopPropagation();
+        openEditorBar({
+          kind: "replace",
+          block: b,
+          text: ed ? ed.new_text : b.text,
+          size: ed ? ed.size : b.size,
+          color: ed ? ed.color : b.color,
+          bold: ed ? ed.bold : b.bold,
+          bg_white: ed ? ed.bg_white : false,
+        });
+      });
+      overlay.appendChild(d);
+    });
+
+    // 3. Added texts
+    pageEdits.filter((e) => e.type === "add").forEach((e) => {
+      const d = document.createElement("div");
+      d.className = "v2-ed-added";
+      d.style.left = (e.x / st.width * 100) + "%";
+      d.style.top = (e.y / st.height * 100) + "%";
+      d.style.fontSize = Math.max(8, e.size * scale) + "px";
+      d.style.color = e.color || "#111111";
+      d.style.fontWeight = e.bold ? "700" : "400";
+      d.style.background = e.bg_white ? "#ffffff" : "rgba(255,255,255,0.75)";
+      d.textContent = e.text;
+      overlay.appendChild(d);
+    });
+  };
+
+  imgEl.onload = () => renderOverlay();
+  window.addEventListener("resize", () => { if (stage.style.display !== "none") renderOverlay(); });
+
+  const loadPage = async (pageIdx) => {
+    if (typeof selectedFiles === "undefined" || !selectedFiles.length) return;
+    $("v2EdPlaceholder").style.display = "block";
+    $("v2EdPlaceholder").textContent = "PDF page load ho raha hai...";
+    stage.style.display = "none";
+    closeEditorBar();
+
+    const fd = new FormData();
+    fd.append("file", selectedFiles[0]);
+    fd.append("page", String(pageIdx));
+    try {
+      const res = await fetch("/api/edit-text/extract", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Page load nahi ho saka.");
+      st.page = data.page;
+      st.pageCount = data.page_count;
+      st.width = data.width;
+      st.height = data.height;
+      st.blocks = data.blocks || [];
+      $("v2EdPlaceholder").style.display = "none";
+      stage.style.display = "inline-block";
+      imgEl.src = data.image;
+      updateControls();
+      if (st.blocks.length === 0) {
+        $("v2EdHint").innerHTML = "📷 <b>Scanned PDF detected:</b> Is page par digital text nahi hai — <b>⬜ Whiteout</b> se purana text mitakar <b>➕ Add Text</b> se naya likhein!";
+      } else {
+        $("v2EdHint").innerHTML = `💡 <b>${st.blocks.length} editable text lines mili!</b> Kisi bhi line par click karke seedha edit karein, ya <b>➕ Add Text</b> / <b>⬜ Whiteout</b> use karein.`;
+      }
+    } catch (err) {
+      $("v2EdPlaceholder").textContent = "Error: " + err.message;
+    }
+  };
+
+  // Mode buttons
+  wrap.querySelectorAll("[data-edmode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      st.mode = btn.dataset.edmode;
+      closeEditorBar();
+      updateControls();
+      renderOverlay();
+    });
+  });
+
+  $("v2EdPrev").addEventListener("click", () => { if (st.page > 0) loadPage(st.page - 1); });
+  $("v2EdNext").addEventListener("click", () => { if (st.page < st.pageCount - 1) loadPage(st.page + 1); });
+  $("v2EdUndo").addEventListener("click", () => { st.edits.pop(); updateControls(); renderOverlay(); });
+  $("v2EdClear").addEventListener("click", () => { st.edits = []; closeEditorBar(); updateControls(); renderOverlay(); });
+  $("v2EdCancel").addEventListener("click", closeEditorBar);
+
+  const commitBar = (forceEmpty = false) => {
+    if (!st.activeTarget) return;
+    const textVal = forceEmpty ? "" : $("v2EdText").value;
+    const sizeVal = parseFloat($("v2EdSize").value) || 11;
+    const colorVal = $("v2EdColor").value || "#111111";
+    const boldVal = $("v2EdBold").checked;
+    const bgVal = $("v2EdBg").checked;
+
+    if (st.activeTarget.kind === "replace") {
+      const b = st.activeTarget.block;
+      st.edits = st.edits.filter((e) => !(e.type === "replace" && e.page === st.page && e.block_id === b.id));
+      st.edits.push({
+        type: "replace",
+        page: st.page,
+        block_id: b.id,
+        bbox: b.bbox,
+        origin: b.origin,
+        new_text: textVal,
+        size: sizeVal,
+        color: colorVal,
+        bold: boldVal,
+        bg_white: bgVal,
+      });
+    } else if (st.activeTarget.kind === "add" && textVal.trim()) {
+      st.edits.push({
+        type: "add",
+        page: st.page,
+        x: st.activeTarget.x,
+        y: st.activeTarget.y,
+        text: textVal,
+        size: sizeVal,
+        color: colorVal,
+        bold: boldVal,
+        bg_white: bgVal,
+      });
+    }
+    closeEditorBar();
+    updateControls();
+    renderOverlay();
+  };
+
+  $("v2EdSave").addEventListener("click", () => commitBar(false));
+  $("v2EdDel").addEventListener("click", () => commitBar(true));
+  $("v2EdText").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); commitBar(false); }
+    if (e.key === "Escape") closeEditorBar();
+  });
+
+  // Stage pointer interactions (Add Text + Whiteout drag)
+  const getPdfCoords = (ev) => {
+    const r = stage.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(st.width, ((ev.clientX - r.left) / r.width) * st.width)),
+      y: Math.max(0, Math.min(st.height, ((ev.clientY - r.top) / r.height) * st.height)),
+    };
+  };
+
+  stage.addEventListener("pointerdown", (ev) => {
+    if (st.mode === "add") {
+      const pt = getPdfCoords(ev);
+      openEditorBar({ kind: "add", x: pt.x, y: pt.y, text: "", size: 12, color: "#111111", bold: false, bg_white: false });
+    } else if (st.mode === "whiteout") {
+      stage.setPointerCapture(ev.pointerId);
+      st.dragStart = getPdfCoords(ev);
+      const box = document.createElement("div");
+      box.className = "v2-ed-whiteout";
+      overlay.appendChild(box);
+      st.dragBox = box;
+    }
+  });
+
+  stage.addEventListener("pointermove", (ev) => {
+    if (!st.dragStart || !st.dragBox) return;
+    const cur = getPdfCoords(ev);
+    const x0 = Math.min(st.dragStart.x, cur.x), y0 = Math.min(st.dragStart.y, cur.y);
+    const x1 = Math.max(st.dragStart.x, cur.x), y1 = Math.max(st.dragStart.y, cur.y);
+    st.dragBox.style.left = (x0 / st.width * 100) + "%";
+    st.dragBox.style.top = (y0 / st.height * 100) + "%";
+    st.dragBox.style.width = ((x1 - x0) / st.width * 100) + "%";
+    st.dragBox.style.height = ((y1 - y0) / st.height * 100) + "%";
+  });
+
+  stage.addEventListener("pointerup", (ev) => {
+    if (!st.dragStart) return;
+    const cur = getPdfCoords(ev);
+    const x0 = Math.min(st.dragStart.x, cur.x), y0 = Math.min(st.dragStart.y, cur.y);
+    const x1 = Math.max(st.dragStart.x, cur.x), y1 = Math.max(st.dragStart.y, cur.y);
+    st.dragStart = null;
+    st.dragBox = null;
+    if ((x1 - x0) > 6 && (y1 - y0) > 6) {
+      st.edits.push({ type: "whiteout", page: st.page, bbox: [x0, y0, x1, y1] });
+      updateControls();
+    }
+    renderOverlay();
+  });
+
+  const syncEditorVisibility = () => {
+    const isEdit = typeof currentTool !== "undefined" && currentTool && currentTool.id === "edit-text";
+    wrap.style.display = isEdit ? "block" : "none";
+    if (!isEdit) return;
+    if (typeof selectedFiles !== "undefined" && selectedFiles.length > 0) {
+      const f = selectedFiles[0];
+      const key = `${f.name}|${f.size}|${f.lastModified}`;
+      if (key !== st.fileKey) {
+        st.fileKey = key;
+        st.edits = [];
+        st.page = 0;
+        loadPage(0);
+      }
+    } else {
+      st.fileKey = "";
+      st.edits = [];
+      stage.style.display = "none";
+      $("v2EdPlaceholder").style.display = "block";
+      $("v2EdPlaceholder").textContent = "Upar koi PDF file select karein — page yahin khul jayega aur kisi bhi text par click karke seedha badal payenge.";
+      updateControls();
+    }
+  };
+
+  if (typeof selectTool === "function") {
+    const _origSelect = selectTool;
+    selectTool = function (tool) { _origSelect(tool); syncEditorVisibility(); };
+  }
+  if (typeof renderFiles === "function") {
+    const _origFiles = renderFiles;
+    renderFiles = function () { _origFiles(); syncEditorVisibility(); };
+  }
+  if (typeof renderGrid === "function") renderGrid();
+
+  // Auto-attach edits_json when submitting to /api/edit-text/apply
+  const _prevFetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : (input && input.url) || "";
+    if (url.includes("/api/edit-text/apply") && init && init.body instanceof FormData) {
+      init.body.set("edits_json", JSON.stringify(st.edits));
+    }
+    return _prevFetch(input, init);
+  };
 })();
 </script>
 </body>
